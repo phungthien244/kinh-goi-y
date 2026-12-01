@@ -266,7 +266,7 @@ export function createApp({
     };
     sessions.add(session);
 
-    // "Tôi muốn nói": Vietnamese clip -> text -> German A1 line (shown, not spoken).
+    // "Tôi muốn nói": Vietnamese clip -> text -> German B1 line (shown, not spoken).
     const handleVietnamese = async (pcm, typed) => {
       send({ type: 'vi_processing' });
       try {

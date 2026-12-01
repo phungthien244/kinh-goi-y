@@ -1,7 +1,7 @@
 # Agent: Goi Y Tieng Duc
 
 - **Version**: 0.1.0
-- **Description**: Nghe người đối diện nói tiếng Đức, hiện bản dịch tiếng Việt và 2–3 câu trả lời gợi ý tiếng Đức (trình độ A1) kèm nghĩa.
+- **Description**: Nghe người đối diện nói tiếng Đức, hiện bản dịch tiếng Việt và 2–3 câu trả lời gợi ý tiếng Đức (trình độ B1) kèm nghĩa.
 
 ## Pages
 
