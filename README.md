@@ -1,12 +1,12 @@
 # Gợi ý tiếng Đức trên kính Rokid (bản khung 0.1)
 
-Người đối diện nói tiếng Đức → kính hiện **bản dịch tiếng Việt** + **2–3 câu trả lời tiếng Đức trình độ B1** kèm nghĩa.
+Người đối diện nói tiếng Đức → kính hiện **bản dịch tiếng Việt** + **2–3 câu trả lời tiếng Đức trình độ A1** kèm nghĩa.
 
 ```
 Kính (AIUI agent)                 Server của bạn (Node.js)
 mic far-field ──PCM 16kHz──▶  /ws ──▶ Deepgram (nhận dạng tiếng Đức)
                                          │ hết câu
-HUD ◀──── JSON dịch + gợi ý ◀──────── Claude (dịch + gợi ý B1)
+HUD ◀──── JSON dịch + gợi ý ◀──────── Claude (dịch + gợi ý A1)
 ```
 
 ## Thư mục

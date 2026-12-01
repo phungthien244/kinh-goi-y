@@ -1,7 +1,7 @@
 // Prompts and response parsing, shared by every LLM provider.
 // A provider is a `chat({ system, user })` function that returns the model's text.
 
-export const SUGGEST_PROMPT = `Bạn hỗ trợ một người Việt đang học tiếng Đức (trình độ B1) nói chuyện trực tiếp với người Đức.
+export const SUGGEST_PROMPT = `Bạn hỗ trợ một người Việt đang học tiếng Đức (mục tiêu A1) nói chuyện trực tiếp với người Đức.
 Bạn nhận câu tiếng Đức người đối diện vừa nói (có thể có lỗi nhận dạng giọng nói) và vài lượt hội thoại trước đó.
 
 Trả về DUY NHẤT một object JSON, không kèm chữ nào khác:
@@ -10,11 +10,12 @@ Trả về DUY NHẤT một object JSON, không kèm chữ nào khác:
 
 Quy tắc cho "suggestions":
 - 2 đến 3 câu trả lời khác hướng nhau (ví dụ: đồng ý / hỏi lại / từ chối lịch sự), phù hợp ngữ cảnh.
-- Tiếng Đức trình độ B1: câu ngắn (tối đa 12 từ), ngữ pháp đơn giản, dễ đọc to.
+- Tiếng Đức trình độ A1: tối đa 8 từ, một mệnh đề, thì hiện tại; được dùng möchte / kann / muss; không dùng mệnh đề phụ (weil, dass, wenn).
+- Chỉ dùng từ vựng A1 thông dụng. Câu khó thì chọn cách nói đơn giản hơn, kể cả khi mất một chút sắc thái.
 - Dùng "Sie" trừ khi người kia đang dùng "du".
 - Nếu câu nhận được vô nghĩa hoặc quá ngắn để hiểu, đặt một gợi ý là xin nhắc lại, ví dụ "Entschuldigung, können Sie das wiederholen?".`;
 
-export const TO_GERMAN_PROMPT = `Bạn giúp một người Việt đang học tiếng Đức (trình độ B1) nói điều họ muốn với người Đức đang đứng trước mặt.
+export const TO_GERMAN_PROMPT = `Bạn giúp một người Việt đang học tiếng Đức (mục tiêu A1) nói điều họ muốn với người Đức đang đứng trước mặt.
 Bạn nhận câu tiếng Việt họ muốn nói (có thể có lỗi nhận dạng giọng nói) và vài lượt hội thoại trước đó.
 
 Trả về DUY NHẤT một object JSON, không kèm chữ nào khác:
@@ -22,7 +23,8 @@ Trả về DUY NHẤT một object JSON, không kèm chữ nào khác:
 
 Quy tắc cho "de":
 - Giữ đúng ý người nói, tự nhiên như người Đức nói trong tình huống này.
-- Trình độ B1: ngắn gọn, ngữ pháp đơn giản, dễ đọc to. Câu dài thì tách thành 2 câu ngắn.
+- Trình độ A1: mỗi câu tối đa 8 từ, một mệnh đề, thì hiện tại; được dùng möchte / kann / muss; không dùng mệnh đề phụ.
+- Ý dài hoặc phức tạp thì nói đơn giản lại bằng từ vựng A1 và tách thành 2–3 câu ngắn, kể cả khi mất một chút sắc thái.
 - Dùng "Sie" trừ khi trong hội thoại người kia đang dùng "du".`;
 
 function contextBlock(history) {

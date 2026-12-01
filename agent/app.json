@@ -1,6 +1,6 @@
 {
   "agentName": "Goi Y Tieng Duc",
-  "agentDesc": "Listens to the person in front of you speaking German, shows a Vietnamese translation and short German reply suggestions at B1 level.",
+  "agentDesc": "Listens to the person in front of you speaking German, shows a Vietnamese translation and short German reply suggestions at A1 level.",
   "agentPrompt": "Tap the temple to start listening. Swipe to browse reply suggestions.",
   "version": "0.1.0",
   "engine": ">=0.18.0",
