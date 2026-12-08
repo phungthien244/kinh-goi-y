@@ -1,6 +1,6 @@
-# Nova trên kính Rokid (0.5.0 · nói 1 câu, chạy được khi mất mạng)
+# Nova trên kính Rokid (0.6.0 · nói 1 câu, online)
 
-Mở bằng giọng nói: **"Hi Rokid, open the Nova agent"** (trợ lý kính để tiếng Anh; trợ lý tiếng Việt không mở được agent) → nói luôn câu tiếng Việt, không cần chạm.
+Mở bằng giọng nói: **"Rokid, mở Nova"** → nói luôn câu tiếng Việt, không cần chạm.
 
 Chạm gọng → nói **1 câu tiếng Việt** → kính hiện **1 câu tiếng Đức ngắn (B1)**, chia cụm để đọc to, kèm **nghĩa tiếng Việt** để bạn kiểm tra đúng ý.
 Mic chỉ bật trong lúc bạn nói câu đó, nên ổn định và đỡ tốn pin.
@@ -67,36 +67,17 @@ Lệnh này in ra một địa chỉ `https://xxxx.trycloudflare.com` → địa
 4. Thử bằng **Preview** (Simulator).
 5. **Build & Review → Package AIX**.
 6. Trên điện thoại, app Hi Rokid → **Settings → Developer → Update glasses resource package**.
-7. Nói "Hi Rokid, open the Nova agent" (trợ lý kính để tiếng Anh).
+7. Nói "Rokid, mở Nova".
 
 **Lưu ý:** lệnh `aix pack` tạo thư mục ẩn `agent/.aix` chứa ID agent. Luôn xoá thư mục này trước khi nhập vào Studio, nếu không kính có thể báo "Lấy thông tin thất bại".
 
 Thử không cần nói: mở `https://<server>/test?token=<APP_TOKEN>`, gõ câu tiếng Việt → kính (hoặc Simulator) hiện câu tiếng Đức.
 
-## Offline: server chạy trên điện thoại
-
-Kính nối vào **điểm phát wifi của điện thoại**, điện thoại chạy server trong Termux:
-có internet thì dùng AI trên mạng (Groq/Claude, tốt nhất), mất mạng hoặc mạng quá chậm (quá 6 giây) thì tự chuyển sang
-AI chạy ngay trên điện thoại (whisper.cpp nhận tiếng Việt + Qwen2.5 3B dịch). Câu dịch offline có chữ "offline" trên kính.
-Khi offline không có giọng đọc tiếng Đức (vuốt tới sẽ báo hãy đọc theo chữ).
-
-```
-Kính ──wifi điểm phát──▶ Điện thoại (Termux)
-                         server.js :8080 ── có mạng ──▶ Groq / Claude / Deepgram
-                                        └─ mất mạng ──▶ whisper-server :8178 + llama-server :8179
-```
-
-1. Cài một lần (cần wifi, tải ~2,5 GB): `bash ~/kinh-goi-y/scripts/termux-setup.sh`
-2. Khoá API (để có chất lượng tốt khi có mạng): chép `server/.env.example` thành `server/.env`, điền `GROQ_API_KEY`, `DEEPGRAM_API_KEY` (lấy từ Render).
-3. App kính: `agent/config.js` → `SERVER_URL = 'ws://<IP điện thoại trên điểm phát>:8080/ws'`.
-4. Mỗi lần dùng: bật điểm phát, cho kính nối vào, chạy `bash ~/kinh-goi-y/scripts/termux-start.sh`.
-   Script báo nếu IP điện thoại khác với IP trong app kính (khi đó sửa `config.js` và đưa lại app lên kính).
-
 ## Đã kiểm tra / chưa kiểm tra
 
 **Đã kiểm tra trong máy (0.3.0):**
 - `aix check` của Rokid: 0 lỗi; `aix pack` đóng gói thành công.
-- Server: 22 test tự động (gồm chuyển AI trên mạng ↔ AI trên điện thoại), gồm: câu tiếng Đức có cụm ghép lại đúng nguyên văn, chế độ 1 câu không mở luồng nhận dạng tiếng Đức (không tốn phí Deepgram), câu quá ngắn / không nói gì / lỗi AI đều báo rõ.
+- Server: 20 test tự động, gồm: câu tiếng Đức có cụm ghép lại đúng nguyên văn, chế độ 1 câu không mở luồng nhận dạng tiếng Đức (không tốn phí Deepgram), câu quá ngắn / không nói gì / lỗi AI đều báo rõ.
 - Màn hình kính: chạy thử từng thao tác trên kính giả lập (chạm, vuốt tới, vuốt lùi, mất mạng, kết quả đến muộn sau khi huỷ). Mic luôn tắt sau mỗi câu.
 
 **Chưa kiểm tra (cần kính thật):**

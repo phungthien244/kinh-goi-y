@@ -1,6 +1,6 @@
 # Agent: Nova
 
-- **Version**: 0.5.0
+- **Version**: 0.6.0
 - **Description**: Nói 1 câu tiếng Việt → hiện 1 câu tiếng Đức ngắn (B1) chia cụm để đọc to, kèm nghĩa tiếng Việt.
 
 ## Pages
@@ -12,7 +12,6 @@
   - Vuốt lùi (ArrowDown / lăn xuống) = huỷ khi đang nói, hoặc xoá câu đang hiện.
 - Mic chỉ mở trong lúc bạn nói một câu, xong là tắt hẳn.
 - Không dùng 3 phút thì tự ngắt kết nối server; lần chạm sau tự kết nối lại.
-- Câu do AI trên điện thoại dịch (mất mạng) có chữ "offline" ở dòng trạng thái.
 
 ## Capabilities
 

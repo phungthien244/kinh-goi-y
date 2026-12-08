@@ -12,7 +12,7 @@ import { SERVER_URL, APP_TOKEN } from '../../config.js';
 const CONNECT_TIMEOUT_MS = 10000;
 const CHUNK_MS = 100;
 const SAY_MAX_MS = 12000; // one sentence: stop recording after this long anyway
-const TRANSLATE_MAX_MS = 40000; // never stay on "Đang dịch…" longer than this (offline AI can be slow)
+const TRANSLATE_MAX_MS = 25000; // never stay on "Đang dịch…" longer than this
 const WS_IDLE_CLOSE_MS = 180000; // close the connection after 3 min without use (battery)
 const TTS_RATE = 24000;
 const ECHO_GUARD_MS = 300;
@@ -538,7 +538,7 @@ export default {
       const chunks = Array.isArray(msg.chunks) && msg.chunks.length ? msg.chunks.map(String) : [de];
       this.setData({
         phase: 'result',
-        status: msg.engine === 'local' ? 'Đọc to theo câu này · offline' : 'Đọc to theo câu này',
+        status: 'Đọc to theo câu này',
         heardVi: String(msg.vi || ''),
         de,
         c0: chunks[0] || '',

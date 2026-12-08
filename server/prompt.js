@@ -35,14 +35,6 @@ Quy tắc cho "chunks":
 
 Quy tắc cho "back": dịch ngược "de" sang tiếng Việt thật sát, để người nói kiểm tra câu tiếng Đức có đúng ý mình không.`;
 
-// Shorter prompt for the small model that runs on the phone when offline:
-// fewer output tokens = faster answer. Chunks are made locally.
-export const TO_GERMAN_LOCAL_PROMPT = `Dịch câu tiếng Việt sang tiếng Đức để một người Việt đọc to với người Đức.
-Câu tiếng Đức: ngắn gọn, đơn giản (trình độ B1), tối đa khoảng 12 từ, giữ đúng ý, dùng "Sie".
-Trả về DUY NHẤT JSON: {"de": "<câu tiếng Đức>", "back": "<nghĩa tiếng Việt của câu tiếng Đức>"}
-Ví dụ: "Tôi bị đau lưng từ hôm qua, có phải nghỉ làm không?" ->
-{"de": "Ich habe seit gestern Rückenschmerzen. Muss ich zu Hause bleiben?", "back": "Tôi bị đau lưng từ hôm qua. Tôi có phải ở nhà không?"}`;
-
 const MAX_CHUNKS = 4;
 const CHUNK_WORDS = 4;
 
@@ -115,13 +107,11 @@ export function createSuggest(chat) {
   return async (input) => extractJson(await chat({ system: SUGGEST_PROMPT, user: buildUserMessage(input) }));
 }
 
-export function createToGerman(chat, { system = TO_GERMAN_PROMPT, withHistory = true } = {}) {
+export function createToGerman(chat) {
   return async ({ vi, history }) => {
     const text = await chat({
-      system,
-      user: withHistory
-        ? `Câu tôi đã nói trước đó:\n${contextBlock(history || [])}\n\nCâu tiếng Việt tôi muốn nói:\n${vi}`
-        : vi,
+      system: TO_GERMAN_PROMPT,
+      user: `Câu tôi đã nói trước đó:\n${contextBlock(history)}\n\nCâu tiếng Việt tôi muốn nói:\n${vi}`,
     });
     const data = parseObject(text);
     const de = typeof data.de === 'string' ? squash(data.de) : '';

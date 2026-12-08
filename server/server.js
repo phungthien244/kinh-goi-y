@@ -4,9 +4,7 @@ import { WebSocketServer } from 'ws';
 import { createDeepgramStt } from './stt-deepgram.js';
 import { createClaudeChat } from './llm-claude.js';
 import { createGroqChat } from './llm-groq.js';
-import { chunkGerman, createSuggest, createToGerman, TO_GERMAN_LOCAL_PROMPT } from './prompt.js';
-import { createOpenAiChat } from './llm-openai.js';
-import { createNetMonitor, createWhisperServerStt, withFallback } from './offline.js';
+import { chunkGerman, createSuggest, createToGerman } from './prompt.js';
 import { createGroqWhisper, createDeepgramTts, pcmRms, pcmToWav, TTS_SAMPLE_RATE } from './speech.js';
 
 const HISTORY_TURNS = 6;
@@ -282,13 +280,13 @@ export function createApp({
         }
         send({ type: 'vi_text', vi: heard });
         const result = await toGerman({ vi: heard, history: history.slice(-HISTORY_TURNS) });
-        log.log(`[vi] dịch ${secs(Date.now() - t1)} (${result.engine === 'local' ? 'trên điện thoại' : 'trên mạng'}): ${result.de}`);
+        log.log(`[vi] dịch ${secs(Date.now() - t1)}: ${result.de}`);
         const { vi, de } = result;
         const chunks = Array.isArray(result.chunks) && result.chunks.length ? result.chunks : chunkGerman(de);
         lastSaid = { de };
         history.push({ who: 'me', text: de });
         while (history.length > HISTORY_TURNS * 2) history.shift();
-        send({ type: 'say', vi, de, chunks, back: result.back || '', engine: result.engine || 'online' });
+        send({ type: 'say', vi, de, chunks, back: result.back || '' });
       } catch (err) {
         log.error('[vi]', err.message);
         send({ type: 'say_error', message: 'Không dịch được câu của bạn' });
@@ -383,15 +381,7 @@ export function createApp({
         trackVoice(chunk);
         return;
       }
-      if (!stt) {
-        try {
-          stt = sttFactory(sttHandlers);
-        } catch (err) {
-          log.error('[stt]', err.message);
-          stt = { send() {}, close() {} }; // German listening unavailable: drop the audio
-          send({ type: 'error', message: 'Chế độ nghe tiếng Đức chưa được cấu hình' });
-        }
-      }
+      if (!stt) stt = sttFactory(sttHandlers);
       stt.send(data);
     });
     client.on('close', () => {
@@ -405,74 +395,37 @@ export function createApp({
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try { process.loadEnvFile(); } catch { /* .env is optional when vars are set elsewhere */ }
-  const env = process.env;
-  const provider = (env.LLM_PROVIDER || 'groq').toLowerCase();
+  const provider = (process.env.LLM_PROVIDER || 'groq').toLowerCase();
   if (provider !== 'groq' && provider !== 'claude') {
     console.error(`LLM_PROVIDER phải là "groq" hoặc "claude" (đang là "${provider}")`);
     process.exit(1);
   }
-  if (!env.APP_TOKEN) {
-    console.error('Thiếu biến môi trường: APP_TOKEN (xem .env.example)');
+  // GROQ_API_KEY is always needed: Groq Whisper recognizes Vietnamese for "Tôi muốn nói".
+  const required = ['APP_TOKEN', 'DEEPGRAM_API_KEY', 'GROQ_API_KEY'];
+  if (provider === 'claude') required.push('ANTHROPIC_API_KEY');
+  const missing = required.filter((k) => !process.env[k]);
+  if (missing.length) {
+    console.error(`Thiếu biến môi trường: ${missing.join(', ')} (xem .env.example)`);
     process.exit(1);
   }
-
-  // Internet AI (best quality). Missing keys = that part runs on the phone only.
-  const hasGroq = Boolean(env.GROQ_API_KEY);
-  const onlineChat = provider === 'claude' && env.ANTHROPIC_API_KEY
-    ? createClaudeChat({ apiKey: env.ANTHROPIC_API_KEY, model: env.CLAUDE_MODEL || undefined })
-    : (hasGroq ? createGroqChat({ apiKey: env.GROQ_API_KEY, model: env.GROQ_MODEL || undefined }) : null);
-  const onlineStt = hasGroq ? createGroqWhisper({ apiKey: env.GROQ_API_KEY }) : null;
-
-  // Offline AI on the phone (whisper-server + llama-server), see scripts/termux-*.sh.
-  const localStt = env.LOCAL_WHISPER_URL ? createWhisperServerStt({ url: env.LOCAL_WHISPER_URL }) : null;
-  const localChat = env.LOCAL_LLM_URL ? createOpenAiChat({ baseUrl: env.LOCAL_LLM_URL }) : null;
-
-  if (!onlineStt && !localStt) {
-    console.error('Cần GROQ_API_KEY (nhận giọng trên mạng) hoặc LOCAL_WHISPER_URL (nhận giọng trên điện thoại)');
-    process.exit(1);
-  }
-  if (!onlineChat && !localChat) {
-    console.error('Cần GROQ_API_KEY / ANTHROPIC_API_KEY (dịch trên mạng) hoặc LOCAL_LLM_URL (dịch trên điện thoại)');
-    process.exit(1);
-  }
-
-  const offlineReady = Boolean(localStt || localChat);
-  const net = offlineReady ? createNetMonitor().start() : null;
-  const onlineTimeoutMs = Number(env.ONLINE_TIMEOUT_MS) || 6000;
-  const transcribeVi = withFallback({ name: 'nhận giọng', online: onlineStt, local: localStt, net, onlineTimeoutMs });
-  const toGerman = withFallback({
-    name: 'dịch',
-    online: onlineChat ? createToGerman(onlineChat) : null,
-    local: localChat ? createToGerman(localChat, { system: TO_GERMAN_LOCAL_PROMPT, withHistory: false }) : null,
-    net,
-    onlineTimeoutMs,
-  });
-
-  // German voice (Deepgram) only works with internet; fail fast when offline.
-  const voice = env.DEEPGRAM_TTS_VOICE || undefined;
-  const deepgramTts = env.DEEPGRAM_API_KEY ? createDeepgramTts({ apiKey: env.DEEPGRAM_API_KEY, voice }) : null;
-  const speakDe = async (text) => {
-    if (!deepgramTts) throw new Error('Chưa có DEEPGRAM_API_KEY');
-    if (net && !net.isOnline()) throw new Error('Không có mạng');
-    return deepgramTts(text);
-  };
-
-  console.log(`Nhận giọng: ${[onlineStt && 'Groq', localStt && 'điện thoại'].filter(Boolean).join(' → ')}`
-    + ` | Dịch: ${[onlineChat && provider, localChat && 'điện thoại'].filter(Boolean).join(' → ')}`
-    + ` | Giọng đọc: ${deepgramTts ? (voice || 'aura-2-julius-de') : 'không có'}`);
+  const chat = provider === 'groq'
+    ? createGroqChat({ apiKey: process.env.GROQ_API_KEY, model: process.env.GROQ_MODEL || undefined })
+    : createClaudeChat({ apiKey: process.env.ANTHROPIC_API_KEY, model: process.env.CLAUDE_MODEL || undefined });
+  const voice = process.env.DEEPGRAM_TTS_VOICE || undefined;
+  console.log(`AI gợi ý: ${provider} | Giọng đọc tiếng Đức: ${voice || 'aura-2-julius-de'}`);
   const app = createApp({
-    token: env.APP_TOKEN,
-    suggest: createSuggest(onlineChat || localChat),
-    toGerman,
-    transcribeVi,
-    speakDe,
-    minConfidence: env.STT_MIN_CONFIDENCE ? Number(env.STT_MIN_CONFIDENCE) : undefined,
-    sttFactory: (handlers) => {
-      if (!env.DEEPGRAM_API_KEY) throw new Error('Chưa có DEEPGRAM_API_KEY');
-      return createDeepgramStt({ apiKey: env.DEEPGRAM_API_KEY, model: env.DEEPGRAM_MODEL || undefined, ...handlers });
-    },
+    token: process.env.APP_TOKEN,
+    suggest: createSuggest(chat),
+    toGerman: createToGerman(chat),
+    transcribeVi: createGroqWhisper({ apiKey: process.env.GROQ_API_KEY }),
+    speakDe: createDeepgramTts({ apiKey: process.env.DEEPGRAM_API_KEY, voice }),
+    minConfidence: process.env.STT_MIN_CONFIDENCE ? Number(process.env.STT_MIN_CONFIDENCE) : undefined,
+    sttFactory: (handlers) => createDeepgramStt({
+      apiKey: process.env.DEEPGRAM_API_KEY,
+      model: process.env.DEEPGRAM_MODEL || undefined,
+      ...handlers,
+    }),
   });
-  const port = Number(env.PORT) || 8080;
-  // HOST=0.0.0.0 so the glasses can reach the phone over its Wi-Fi hotspot.
-  app.listen(port, env.HOST || undefined, () => console.log(`Server chạy ở cổng ${port} (WebSocket: /ws)`));
+  const port = Number(process.env.PORT) || 8080;
+  app.listen(port, () => console.log(`Server chạy ở cổng ${port} (WebSocket: /ws)`));
 }
