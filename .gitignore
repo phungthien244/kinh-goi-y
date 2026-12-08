@@ -3,3 +3,4 @@ node_modules/
 agent/config.js
 *.zip
 dist/
+agent/.aix/
