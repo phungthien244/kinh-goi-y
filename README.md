@@ -59,7 +59,7 @@ Lệnh này in ra một địa chỉ `https://xxxx.trycloudflare.com` → địa
 4. Thử bằng **Preview** (Simulator).
 5. **Build & Review → Package AIX**.
 6. Trên điện thoại, app Hi Rokid → **Settings → Developer → Update glasses resource package**.
-7. Nói "Hi Rokid, open Goi Y Tieng Duc".
+7. Nói "Hi Rokid, open German Helper".
 
 ## Đã kiểm tra / chưa kiểm tra
 

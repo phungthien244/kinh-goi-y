@@ -1,8 +1,8 @@
 {
-  "agentName": "Goi Y Tieng Duc",
-  "agentDesc": "Listens to the person in front of you speaking German, shows a Vietnamese translation and short German reply suggestions at B1 level.",
-  "agentPrompt": "Tap the temple to start listening. Swipe to browse reply suggestions.",
-  "version": "0.1.0",
+  "agentName": "German Helper",
+  "agentDesc": "Listens to German speech around you, shows a Vietnamese translation and short German reply suggestions (B1). Say something in Vietnamese and get the German sentence to repeat.",
+  "agentPrompt": "Opens and listens automatically. Tap to hear the German line, swipe forward for the next suggestion, swipe back to say something in Vietnamese.",
+  "version": "0.2.0",
   "engine": ">=0.18.0",
   "permissions": [
     "RECORD_AUDIO",
@@ -16,6 +16,6 @@
     "pages/index/index"
   ],
   "window": {
-    "navigationBarTitleText": "Goi Y Tieng Duc"
+    "navigationBarTitleText": "German Helper"
   }
 }
