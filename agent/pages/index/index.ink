@@ -524,7 +524,7 @@ export default {
       const chunks = Array.isArray(msg.chunks) && msg.chunks.length ? msg.chunks.map(String) : [de];
       this.setData({
         phase: 'result',
-        status: 'Đọc to theo câu này',
+        status: msg.engine === 'local' ? 'Đọc to theo câu này · offline' : 'Đọc to theo câu này',
         heardVi: String(msg.vi || ''),
         de,
         c0: chunks[0] || '',

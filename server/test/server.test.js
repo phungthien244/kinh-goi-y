@@ -448,3 +448,74 @@ test('one-sentence mode never opens the paid German speech stream', async () => 
   c.ws.close();
   app.close();
 });
+
+test('offline: online engine used while online, phone engine when offline or failing', async () => {
+  const { withFallback, createNetMonitor, isNetworkError } = await import('../offline.js');
+  const calls = [];
+  const quiet = { log() {}, error() {} };
+  let online = true;
+  const net = { isOnline: () => online, markOffline: () => { online = false; } };
+  const fn = withFallback({
+    name: 't', net, log: quiet,
+    online: async (x) => { calls.push('online'); if (x === 'down') throw new TypeError('fetch failed'); return { de: 'A' }; },
+    local: async () => { calls.push('local'); return { de: 'B' }; },
+  });
+  assert.deepEqual(await fn('ok'), { de: 'A', engine: 'online' });
+  assert.deepEqual(await fn('down'), { de: 'B', engine: 'local' }); // network error -> phone
+  assert.equal(online, false, 'network error marks offline');
+  assert.deepEqual(await fn('ok'), { de: 'B', engine: 'local' }); // offline: skip the internet entirely
+  assert.deepEqual(calls, ['online', 'online', 'local', 'local']);
+
+  // Slow internet: give up after the timeout and answer from the phone.
+  online = true;
+  const slow = withFallback({
+    name: 's', net, log: quiet, onlineTimeoutMs: 50,
+    online: () => new Promise((r) => setTimeout(() => r('late'), 500)),
+    local: async () => 'phone',
+  });
+  assert.equal(await slow(), 'phone');
+
+  // No phone engine configured: errors pass through.
+  const onlyOnline = withFallback({ name: 'o', online: async () => { throw new Error('boom'); }, local: null, log: quiet });
+  await assert.rejects(onlyOnline(), /boom/);
+
+  assert.equal(isNetworkError(new TypeError('fetch failed')), true);
+  assert.equal(isNetworkError(Object.assign(new Error('x'), { name: 'TimeoutError' })), true);
+  assert.equal(isNetworkError(new Error('Groq API 400: bad request')), false);
+
+  const states = [];
+  const mon = createNetMonitor({ log: { log: (m) => states.push(m) }, fetchImpl: async () => { throw new Error('no'); } });
+  await mon.probe();
+  assert.equal(mon.isOnline(), false);
+});
+
+test('offline: whisper-server and llama-server clients talk the right protocol', async () => {
+  const http = await import('node:http');
+  const { createWhisperServerStt } = await import('../offline.js');
+  const { createOpenAiChat } = await import('../llm-openai.js');
+  const seen = [];
+  const fake = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    seen.push({ url: req.url, body });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (req.url === '/inference') res.end(JSON.stringify({ text: ' xin chào ', segments: [{ text: ' xin chào ' }] }));
+    else res.end(JSON.stringify({ choices: [{ message: { content: '{"de":"Hallo.","back":"Xin chào."}' } }] }));
+  });
+  await new Promise((r) => fake.listen(0, r));
+  const base = `http://127.0.0.1:${fake.address().port}`;
+  const stt = createWhisperServerStt({ url: base });
+  const loud = Buffer.alloc(32000);
+  for (let i = 0; i < loud.length; i += 2) loud.writeInt16LE(i % 4 ? 8000 : -8000, i);
+  assert.equal(await stt(loud), 'xin chào');
+  assert.equal(await stt(Buffer.alloc(32000)), '', 'silence never reaches the model');
+  assert.match(seen[0].body, /name="language"\r\n\r\nvi/);
+  const toGerman = createToGerman(createOpenAiChat({ baseUrl: base }), { system: 'x', withHistory: false });
+  const r = await toGerman({ vi: 'xin chào', history: [{ who: 'me', text: 'a' }] });
+  assert.deepEqual(r, { vi: 'xin chào', de: 'Hallo.', chunks: ['Hallo.'], back: 'Xin chào.' });
+  const sent = JSON.parse(seen[1].body);
+  assert.equal(seen[1].url, '/v1/chat/completions');
+  assert.equal(sent.messages[1].content, 'xin chào', 'no history for the small phone model');
+  assert.deepEqual(sent.response_format, { type: 'json_object' });
+  fake.close();
+});
