@@ -12,6 +12,7 @@ import { SERVER_URL, APP_TOKEN } from '../../config.js';
 const CONNECT_TIMEOUT_MS = 10000;
 const CHUNK_MS = 100;
 const SAY_MAX_MS = 12000; // one sentence: stop recording after this long anyway
+const TRANSLATE_MAX_MS = 40000; // never stay on "Đang dịch…" longer than this (offline AI can be slow)
 const WS_IDLE_CLOSE_MS = 180000; // close the connection after 3 min without use (battery)
 const TTS_RATE = 24000;
 const ECHO_GUARD_MS = 300;
@@ -93,6 +94,7 @@ export default {
     this.audioCtx = null;
     this.player = null;
     this.sayTimer = null;
+    this.translateTimer = null;
     this.autoTimer = null;
     this.autoStarted = false; // current sentence was started by opening the app
     this.muteUntil = 0;
@@ -197,12 +199,12 @@ export default {
 
     if (action === 'tap') {
       if (phase === 'recording') this.finishSay();
-      else if (phase === 'translating') this.setData({ status: 'Đang dịch, chờ chút…' });
+      else if (phase === 'translating') this.setData({ status: 'Đang dịch, chờ chút… (vuốt lùi để huỷ)' });
       else this.startSay();
     } else if (action === 'up') {
       if (phase === 'result') this.speakCurrent();
     } else if (action === 'down') {
-      if (phase === 'recording') this.cancelSay('Đã huỷ · ' + READY_STATUS.toLowerCase());
+      if (phase === 'recording' || phase === 'translating') this.cancelSay('Đã huỷ · ' + READY_STATUS.toLowerCase());
       else if (phase === 'result' || phase === 'error') this.setData({ phase: 'ready', status: READY_STATUS, ...EMPTY_RESULT });
     }
   },
@@ -351,10 +353,20 @@ export default {
     this.stopMic();
     if (!fromServer) this.sendJson({ type: 'vi_end' });
     this.setData({ phase: 'translating', status: 'Đang dịch…' });
+    const run = this.run;
+    if (this.translateTimer) clearTimeout(this.translateTimer);
+    this.translateTimer = setTimeout(() => {
+      this.translateTimer = null;
+      if (run === this.run && this.data.phase === 'translating') {
+        ++this.run;
+        this.showError('Dịch quá lâu · chạm để nói lại');
+      }
+    }, TRANSLATE_MAX_MS);
   },
 
   cancelSay(status) {
     ++this.run;
+    if (this.translateTimer) { clearTimeout(this.translateTimer); this.translateTimer = null; }
     this.stopMic();
     this.sendJson({ type: 'vi_cancel' });
     this.setData({ phase: 'ready', status, ...EMPTY_RESULT });
@@ -367,6 +379,7 @@ export default {
 
   stopMic() {
     if (this.sayTimer) { clearTimeout(this.sayTimer); this.sayTimer = null; }
+    if (this.translateTimer && this.data.phase !== 'translating') { clearTimeout(this.translateTimer); this.translateTimer = null; }
     if (this.recorder) {
       try { if (this.recorder.state !== 'inactive') this.recorder.stop(); } catch (_) {}
       this.recorder = null;
@@ -520,6 +533,7 @@ export default {
       if (phase === 'translating') this.setData({ heardVi: String(msg.vi || '') });
     } else if (msg.type === 'say') {
       if (phase !== 'translating') return; // cancelled or a newer sentence started
+      if (this.translateTimer) { clearTimeout(this.translateTimer); this.translateTimer = null; }
       const de = String(msg.de || '');
       const chunks = Array.isArray(msg.chunks) && msg.chunks.length ? msg.chunks.map(String) : [de];
       this.setData({
@@ -567,7 +581,7 @@ export default {
     </view>
     <view class="block" ink:elif="{{phase === 'translating'}}">
       <text class="back">Bạn nói: {{heardVi || '…'}}</text>
-      <text class="hint">Đang dịch sang tiếng Đức…</text>
+      <text class="hint">Đang dịch sang tiếng Đức… · vuốt lùi: huỷ</text>
     </view>
     <view class="block" ink:elif="{{phase === 'error'}}">
       <text class="big">Chạm để nói lại</text>

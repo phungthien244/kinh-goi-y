@@ -270,14 +270,19 @@ export function createApp({
     // "Tôi muốn nói": Vietnamese clip -> text -> German B1 line (shown, not spoken).
     const handleVietnamese = async (pcm, typed) => {
       send({ type: 'vi_processing' });
+      const t0 = Date.now();
+      const secs = (ms) => (ms / 1000).toFixed(1) + 's';
       try {
         const heard = typed || await transcribeVi(pcm);
+        const t1 = Date.now();
+        log.log(`[vi] nhận giọng ${secs(t1 - t0)}: ${heard || '(không nghe rõ)'}`);
         if (!heard) {
           send({ type: 'say_error', message: 'Không nghe rõ. Chạm để nói lại, nói gần và to hơn' });
           return;
         }
         send({ type: 'vi_text', vi: heard });
         const result = await toGerman({ vi: heard, history: history.slice(-HISTORY_TURNS) });
+        log.log(`[vi] dịch ${secs(Date.now() - t1)} (${result.engine === 'local' ? 'trên điện thoại' : 'trên mạng'}): ${result.de}`);
         const { vi, de } = result;
         const chunks = Array.isArray(result.chunks) && result.chunks.length ? result.chunks : chunkGerman(de);
         lastSaid = { de };

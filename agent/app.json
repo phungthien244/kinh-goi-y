@@ -2,7 +2,7 @@
   "agentName": "Nova",
   "agentDesc": "Say one sentence in Vietnamese and get a short German sentence to read aloud, split into easy chunks with its meaning.",
   "agentPrompt": "Opens and listens right away: say one Vietnamese sentence and it is translated when you stop talking. Tap for a new sentence, swipe forward to hear the German line, swipe back to cancel or clear.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "engine": ">=0.18.0",
   "permissions": [
     "RECORD_AUDIO",

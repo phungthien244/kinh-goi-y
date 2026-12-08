@@ -57,7 +57,7 @@ function start(llm, extra = {}) {
     toGerman: async ({ vi }) => ({ vi, de: 'Können wir den Termin auf Donnerstag verschieben?' }),
     transcribeVi: async () => 'Tôi muốn dời lịch hẹn sang thứ Năm',
     speakDe: async () => Buffer.alloc(4800),
-    log: { error() {} },
+    log: { error() {}, log() {} },
     ...extra,
   });
   return new Promise((resolve) => app.listen(0, () => resolve(app)));
