@@ -1,6 +1,6 @@
-# Hội Nhập trên kính Rokid (0.3.3 · nói 1 câu)
+# Nova trên kính Rokid (0.4.0 · nói 1 câu)
 
-Mở bằng giọng nói: **"Rokid, mở Hội Nhập"** → nói luôn câu tiếng Việt, không cần chạm.
+Mở bằng giọng nói: **"Rokid, mở Nova"** → nói luôn câu tiếng Việt, không cần chạm.
 
 Chạm gọng → nói **1 câu tiếng Việt** → kính hiện **1 câu tiếng Đức ngắn (B1)**, chia cụm để đọc to, kèm **nghĩa tiếng Việt** để bạn kiểm tra đúng ý.
 Mic chỉ bật trong lúc bạn nói câu đó, nên ổn định và đỡ tốn pin.
@@ -67,7 +67,9 @@ Lệnh này in ra một địa chỉ `https://xxxx.trycloudflare.com` → địa
 4. Thử bằng **Preview** (Simulator).
 5. **Build & Review → Package AIX**.
 6. Trên điện thoại, app Hi Rokid → **Settings → Developer → Update glasses resource package**.
-7. Nói "Rokid, mở Hội Nhập".
+7. Nói "Rokid, mở Nova".
+
+**Lưu ý:** lệnh `aix pack` tạo thư mục ẩn `agent/.aix` chứa ID agent. Luôn xoá thư mục này trước khi nhập vào Studio, nếu không kính có thể báo "Lấy thông tin thất bại".
 
 Thử không cần nói: mở `https://<server>/test?token=<APP_TOKEN>`, gõ câu tiếng Việt → kính (hoặc Simulator) hiện câu tiếng Đức.
 
