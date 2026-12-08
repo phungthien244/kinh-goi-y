@@ -1,6 +1,6 @@
 <script def>
 {
-  "navigationBarTitleText": "Nói Đức"
+  "navigationBarTitleText": "German Helper"
 }
 </script>
 
