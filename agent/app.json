@@ -1,8 +1,8 @@
 {
-  "agentName": "German Helper",
+  "agentName": "Hội Nhập",
   "agentDesc": "Say one sentence in Vietnamese and get a short German sentence to read aloud, split into easy chunks with its meaning.",
   "agentPrompt": "Opens and listens right away: say one Vietnamese sentence and it is translated when you stop talking. Tap for a new sentence, swipe forward to hear the German line, swipe back to cancel or clear.",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "engine": ">=0.18.0",
   "permissions": [
     "RECORD_AUDIO",
@@ -16,6 +16,6 @@
     "pages/index/index"
   ],
   "window": {
-    "navigationBarTitleText": "German Helper"
+    "navigationBarTitleText": "Hội Nhập"
   }
 }

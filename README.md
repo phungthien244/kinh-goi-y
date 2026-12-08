@@ -1,6 +1,6 @@
-# German Helper trên kính Rokid (0.3.2 · nói 1 câu)
+# Hội Nhập trên kính Rokid (0.3.3 · nói 1 câu)
 
-Mở bằng giọng nói: **"Rokid, mở German Helper"** → nói luôn câu tiếng Việt, không cần chạm.
+Mở bằng giọng nói: **"Rokid, mở Hội Nhập"** → nói luôn câu tiếng Việt, không cần chạm.
 
 Chạm gọng → nói **1 câu tiếng Việt** → kính hiện **1 câu tiếng Đức ngắn (B1)**, chia cụm để đọc to, kèm **nghĩa tiếng Việt** để bạn kiểm tra đúng ý.
 Mic chỉ bật trong lúc bạn nói câu đó, nên ổn định và đỡ tốn pin.
@@ -67,7 +67,7 @@ Lệnh này in ra một địa chỉ `https://xxxx.trycloudflare.com` → địa
 4. Thử bằng **Preview** (Simulator).
 5. **Build & Review → Package AIX**.
 6. Trên điện thoại, app Hi Rokid → **Settings → Developer → Update glasses resource package**.
-7. Nói "Rokid, mở German Helper". (Tên tiếng Việt có dấu như "Nói Đức" không mở được bằng giọng nói.)
+7. Nói "Rokid, mở Hội Nhập".
 
 Thử không cần nói: mở `https://<server>/test?token=<APP_TOKEN>`, gõ câu tiếng Việt → kính (hoặc Simulator) hiện câu tiếng Đức.
 
