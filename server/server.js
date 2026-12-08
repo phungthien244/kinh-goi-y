@@ -4,7 +4,7 @@ import { WebSocketServer } from 'ws';
 import { createDeepgramStt } from './stt-deepgram.js';
 import { createClaudeChat } from './llm-claude.js';
 import { createGroqChat } from './llm-groq.js';
-import { createSuggest, createToGerman } from './prompt.js';
+import { chunkGerman, createSuggest, createToGerman } from './prompt.js';
 import { createGroqWhisper, createDeepgramTts, pcmRms, pcmToWav, TTS_SAMPLE_RATE } from './speech.js';
 
 const HISTORY_TURNS = 6;
@@ -36,13 +36,10 @@ const TEST_PAGE = `<!doctype html><html lang="vi"><head><meta charset="utf-8">
 input{width:100%;box-sizing:border-box;font-size:18px;padding:10px;border-radius:6px;border:1px solid #555;background:#222;color:#eee}
 button{margin-top:10px;font-size:16px;padding:10px 18px;border:0;border-radius:6px;background:#2a8;color:#fff}
 #log{margin-top:16px;color:#aaa;white-space:pre-line}</style></head><body>
-<h2>Giả lập người Đức nói</h2>
-<p>Bấm Click trên kính (Simulator) để bắt đầu nghe trước, rồi gõ câu tiếng Đức và nhấn Enter.</p>
-<form id="f"><input id="t" autofocus placeholder="Wann kommt der nächste Bus?"><button>Gửi</button></form>
 <h2>Giả lập bạn muốn nói (tiếng Việt)</h2>
-<p>Như khi bạn vuốt lùi rồi nói tiếng Việt trên kính.</p>
-<form id="fv"><input id="tv" placeholder="Tôi muốn dời lịch hẹn sang thứ Năm"><button>Gửi</button></form>
-<p><label><input type="checkbox" id="play" checked style="width:auto"> Phát ở đây tiếng Đức mỗi khi bạn chạm trên kính (trình giả lập kính không phát được)</label></p>
+<p>Như khi bạn chạm gọng rồi nói 1 câu tiếng Việt. Mở agent trên Simulator trước.</p>
+<form id="fv"><input id="tv" autofocus placeholder="Tôi muốn dời lịch hẹn sang thứ Năm"><button>Gửi</button></form>
+<p><label><input type="checkbox" id="play" checked style="width:auto"> Phát ở đây tiếng Đức mỗi khi bạn vuốt tới trên kính (trình giả lập kính không phát được)</label></p>
 <audio id="au" controls style="width:100%"></audio>
 <div id="log"></div>
 <script>
@@ -56,7 +53,7 @@ const submit = (formId, inputId, path) => document.getElementById(formId).onsubm
   const r = await fetch(path + '?token=' + encodeURIComponent(token), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) log('Lỗi: ' + (d.error || r.status));
-  else if (!d.sessions) log('Chưa có kính nào đang nghe. Bấm Click trên Simulator trước.');
+  else if (!d.sessions) log('Chưa có kính nào kết nối. Mở agent trên Simulator trước.');
   else {
     log('Đã gửi: ' + text); t.value = '';
   }
@@ -83,7 +80,6 @@ async function pollAudio() {
   setTimeout(pollAudio, 700);
 }
 pollAudio();
-submit('f', 't', '/test/say');
 submit('fv', 'tv', '/test/say-vi');
 </script></body></html>`;
 
@@ -99,8 +95,8 @@ function readJson(req) {
 export const DEFAULT_VAD = {
   speechRms: 0.015, // a chunk at least this loud counts as talking
   minSpeechMs: 300, // must talk at least this long before auto-ending
-  endSilenceMs: 1200, // quiet this long after talking = finished
-  noSpeechTimeoutMs: 8000, // nothing said for this long = give up
+  endSilenceMs: 1000, // quiet this long after talking = finished
+  noSpeechTimeoutMs: 6000, // nothing said for this long = give up
 };
 
 export function createApp({
@@ -238,7 +234,10 @@ export function createApp({
       queue = queue.then(() => handleUtterance(utterance));
     };
 
-    const stt = sttFactory({
+    // German listening is only used by older agents: open the paid STT stream lazily,
+    // on the first audio chunk outside "Tôi muốn nói".
+    let stt = null;
+    const sttHandlers = {
       onInterim: (text, confidence = 1) => {
         if (confidence >= minConfidence) send({ type: 'interim', text: `${buffer} ${text}`.trim() });
       },
@@ -252,7 +251,7 @@ export function createApp({
         log.error('[stt]', err.message);
         send({ type: 'error', message: 'Lỗi nhận dạng giọng nói' });
       },
-    });
+    };
 
     // Typed text from /test behaves exactly like a finished spoken utterance.
     const session = {
@@ -272,13 +271,17 @@ export function createApp({
       try {
         const heard = typed || await transcribeVi(pcm);
         if (!heard) {
-          send({ type: 'say_error', message: 'Không nghe thấy tiếng bạn, vuốt lùi và nói to hơn' });
+          send({ type: 'say_error', message: 'Không nghe rõ. Chạm để nói lại, nói gần và to hơn' });
           return;
         }
         send({ type: 'vi_text', vi: heard });
-        const { vi, de } = await toGerman({ vi: heard, history: history.slice(-HISTORY_TURNS) });
+        const result = await toGerman({ vi: heard, history: history.slice(-HISTORY_TURNS) });
+        const { vi, de } = result;
+        const chunks = Array.isArray(result.chunks) && result.chunks.length ? result.chunks : chunkGerman(de);
         lastSaid = { de };
-        send({ type: 'say', vi, de });
+        history.push({ who: 'me', text: de });
+        while (history.length > HISTORY_TURNS * 2) history.shift();
+        send({ type: 'say', vi, de, chunks, back: result.back || '' });
       } catch (err) {
         log.error('[vi]', err.message);
         send({ type: 'say_error', message: 'Không dịch được câu của bạn' });
@@ -313,7 +316,7 @@ export function createApp({
       const pcm = Buffer.concat(viChunks);
       viChunks = [];
       if (pcm.length < VI_MIN_BYTES) {
-        send({ type: 'say_error', message: 'Không nghe thấy gì, vuốt lùi để nói lại' });
+        send({ type: 'say_error', message: 'Không nghe thấy gì. Chạm để nói lại' });
         return;
       }
       queue = queue.then(() => handleVietnamese(pcm));
@@ -373,11 +376,12 @@ export function createApp({
         trackVoice(chunk);
         return;
       }
+      if (!stt) stt = sttFactory(sttHandlers);
       stt.send(data);
     });
     client.on('close', () => {
       sessions.delete(session);
-      stt.close();
+      if (stt) stt.close();
     });
   });
 

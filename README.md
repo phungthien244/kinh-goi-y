@@ -1,37 +1,42 @@
-# Gợi ý tiếng Đức trên kính Rokid (bản khung 0.1)
+# German Helper trên kính Rokid (0.3.0 · nói 1 câu)
 
-Người đối diện nói tiếng Đức → kính hiện **bản dịch tiếng Việt** + **2–3 câu trả lời tiếng Đức trình độ B1** kèm nghĩa.
+Chạm gọng → nói **1 câu tiếng Việt** → kính hiện **1 câu tiếng Đức ngắn (B1)**, chia cụm để đọc to, kèm **nghĩa tiếng Việt** để bạn kiểm tra đúng ý.
+Mic chỉ bật trong lúc bạn nói câu đó, nên ổn định và đỡ tốn pin.
 
 ```
-Kính (AIUI agent)                 Server của bạn (Node.js)
-mic far-field ──PCM 16kHz──▶  /ws ──▶ Deepgram (nhận dạng tiếng Đức)
-                                         │ hết câu
-HUD ◀──── JSON dịch + gợi ý ◀──────── Claude (dịch + gợi ý B1)
+Kính (AIUI agent)                  Server của bạn (Node.js, Render)
+chạm → mic (giọng người đeo) ──PCM 16kHz──▶ /ws ──▶ Groq Whisper (tiếng Việt)
+                                                    │ ngừng nói ~1 giây
+HUD ◀── câu Đức chia cụm + nghĩa ◀─────────── Groq/Claude (rút gọn + dịch)
+vuốt tới ──────────────────────────────────▶ Deepgram (đọc tiếng Đức, chỉ khi bạn yêu cầu)
 ```
 
 ## Thư mục
 
-- `agent/` — agent AIUI chạy trên kính (JavaScript + Ink). Không cần cáp, cài qua app Hi Rokid.
-- `server/` — server WebSocket nhận âm thanh, gọi Deepgram và Claude.
+- `agent/` — agent AIUI chạy trên kính (JavaScript + Ink). Cài qua AIUI Studio + app Hi Rokid.
+- `server/` — server WebSocket: nhận giọng tiếng Việt, dịch, đọc tiếng Đức.
 
 ## Thao tác trên kính
 
-| Thao tác | Chức năng |
-|---|---|
-| Chạm gọng | Bắt đầu / dừng nghe |
-| Vuốt tới / lui | Chuyển câu gợi ý |
-| Quay lại | Thoát agent (tự tắt mic) |
+| Thao tác | Lúc nào | Chức năng |
+|---|---|---|
+| Chạm gọng | Sẵn sàng / đang hiện câu | Nói câu mới |
+| Chạm gọng | Đang nói | Xong ngay, dịch luôn (khỏi chờ 1 giây) |
+| Vuốt tới | Đang hiện câu | Nghe câu tiếng Đức (không bao giờ tự đọc) |
+| Vuốt lùi | Đang nói | Huỷ câu |
+| Vuốt lùi | Đang hiện câu | Xoá màn hình |
+| Quay lại | Bất kỳ | Thoát agent |
 
-Khi bạn đọc to một câu gợi ý, server nhận ra đó là giọng bạn và **không** tạo gợi ý mới cho câu đó.
+Ngừng nói khoảng 1 giây là tự dịch. Mỗi câu tối đa 12 giây. Không dùng 3 phút thì kính tự ngắt kết nối; lần chạm sau tự nối lại.
 
 ## 1. Chạy server
 
-Cần Node.js 20.12 trở lên, khóa API của Deepgram và Anthropic.
+Cần Node.js 20.12 trở lên, khóa API của Groq và Deepgram (Claude là tuỳ chọn).
 
 ```bash
 cd server
 npm install
-cp .env.example .env    # rồi điền APP_TOKEN, DEEPGRAM_API_KEY, ANTHROPIC_API_KEY
+cp .env.example .env    # rồi điền APP_TOKEN, GROQ_API_KEY, DEEPGRAM_API_KEY
 npm start
 ```
 
@@ -61,13 +66,15 @@ Lệnh này in ra một địa chỉ `https://xxxx.trycloudflare.com` → địa
 6. Trên điện thoại, app Hi Rokid → **Settings → Developer → Update glasses resource package**.
 7. Nói "Hi Rokid, open German Helper".
 
+Thử không cần nói: mở `https://<server>/test?token=<APP_TOKEN>`, gõ câu tiếng Việt → kính (hoặc Simulator) hiện câu tiếng Đức.
+
 ## Đã kiểm tra / chưa kiểm tra
 
-**Đã kiểm tra trong máy:**
-- `aix check` của Rokid: cấu trúc, cú pháp, quyền — 0 lỗi; `aix pack` đóng gói thành công.
-- Server: 5 test tự động (sai token bị chặn; luồng nghe → dịch → gợi ý; nhận ra giọng của chính bạn; lỗi LLM không làm sập kết nối; đọc JSON từ LLM).
+**Đã kiểm tra trong máy (0.3.0):**
+- `aix check` của Rokid: 0 lỗi; `aix pack` đóng gói thành công.
+- Server: 20 test tự động, gồm: câu tiếng Đức có cụm ghép lại đúng nguyên văn, chế độ 1 câu không mở luồng nhận dạng tiếng Đức (không tốn phí Deepgram), câu quá ngắn / không nói gì / lỗi AI đều báo rõ.
+- Màn hình kính: chạy thử từng thao tác trên kính giả lập (chạm, vuốt tới, vuốt lùi, mất mạng, kết quả đến muộn sau khi huỷ). Mic luôn tắt sau mỗi câu.
 
-**Chưa kiểm tra (cần kính / khóa API thật):**
-- Giao diện trên kính thật và trong Simulator; font tiếng Việt có dấu trên màn hình kính.
-- Kết nối thật tới Deepgram và Claude (chưa có khóa API).
-- Chế độ mic far-field và chất lượng nhận dạng tiếng Đức chỗ ồn; độ trễ thực tế.
+**Chưa kiểm tra (cần kính thật):**
+- Chế độ mic `wearer` trên kính thật khi chỗ ồn; độ trễ thực tế.
+- Câu tiếng Đức 4 cụm cỡ chữ 22px có vừa màn hình kính không.

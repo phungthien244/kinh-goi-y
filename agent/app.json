@@ -1,8 +1,8 @@
 {
   "agentName": "German Helper",
-  "agentDesc": "Listens to German speech around you, shows a Vietnamese translation and short German reply suggestions (B1). Say something in Vietnamese and get the German sentence to repeat.",
-  "agentPrompt": "Opens and listens automatically. Tap to hear the German line, swipe forward for the next suggestion, swipe back to say something in Vietnamese.",
-  "version": "0.2.0",
+  "agentDesc": "Say one sentence in Vietnamese and get a short German sentence to read aloud, split into easy chunks with its meaning.",
+  "agentPrompt": "Tap and say one Vietnamese sentence; it is translated when you stop talking. Tap again for a new sentence, swipe forward to hear the German line, swipe back to cancel or clear.",
+  "version": "0.3.0",
   "engine": ">=0.18.0",
   "permissions": [
     "RECORD_AUDIO",

@@ -1,24 +1,24 @@
 # Agent: German Helper
 
-- **Version**: 0.1.0
-- **Description**: Nghe người đối diện nói tiếng Đức, hiện bản dịch tiếng Việt và 2–3 câu trả lời gợi ý tiếng Đức (trình độ B1) kèm nghĩa.
+- **Version**: 0.3.0
+- **Description**: Nói 1 câu tiếng Việt → hiện 1 câu tiếng Đức ngắn (B1) chia cụm để đọc to, kèm nghĩa tiếng Việt.
 
 ## Pages
 
-- `pages/index`: màn hình duy nhất. Mở app là tự nghe.
-  - Chạm (Enter / click nhẫn) = đọc to câu tiếng Đức đang hiện (câu của bạn hoặc câu gợi ý). Đang nói tiếng Việt thì chạm = xong. Đang nghỉ thì chạm = nghe lại.
-  - Vuốt tới (ArrowUp / lăn lên) = đổi câu gợi ý.
-  - Vuốt lùi (ArrowDown / lăn xuống) = "Tôi muốn nói": nói tiếng Việt, ngừng nói ~1,2 giây là tự dịch, chỉ hiện chữ (không tự đọc). Vuốt lùi lần nữa để hủy.
-- Không bao giờ tự đọc tiếng Đức; chỉ đọc khi người dùng chạm. Âm thanh đã tải được lưu tạm để chạm lại không phải tải lại.
-- Tự tạm nghỉ (tắt mic) sau 60 giây không có tiếng Đức nào và không có thao tác.
-- Khi phát tiếng Đức, mic gửi khoảng lặng để server không nhận nhầm là người đối diện nói.
+- `pages/index`: màn hình duy nhất. Mở app chỉ kết nối server, **không bật mic**.
+  - Chạm (Enter / click nhẫn) = bắt đầu nói 1 câu. Đang nói thì chạm = xong ngay, dịch luôn.
+  - Ngừng nói khoảng 1 giây là tự dịch. Tối đa 12 giây cho một câu.
+  - Vuốt tới (ArrowUp / lăn lên) = nghe câu tiếng Đức (chỉ khi bạn yêu cầu, không bao giờ tự đọc).
+  - Vuốt lùi (ArrowDown / lăn xuống) = huỷ khi đang nói, hoặc xoá câu đang hiện.
+- Mic chỉ mở trong lúc bạn nói một câu, xong là tắt hẳn.
+- Không dùng 3 phút thì tự ngắt kết nối server; lần chạm sau tự kết nối lại.
 
 ## Capabilities
 
-- Permissions: `RECORD_AUDIO`
-- Mic: `getUserMedia` với `microphoneMode: 'far-field'` (ưu tiên người nói phía trước), lùi về `omnidirectional` rồi mặc định nếu thiết bị không hỗ trợ.
+- Permissions: `RECORD_AUDIO`, `INTERNET`
+- Mic: `getUserMedia` với `microphoneMode: 'wearer'` (ưu tiên giọng người đeo), lùi về mặc định nếu không hỗ trợ.
 - `MediaRecorder` `audio/wav`, mỗi 100 ms một đoạn, bỏ header RIFF, gửi PCM16 16 kHz qua WebSocket tới server riêng (`config.js`).
-- Server trả về JSON: bản dịch + gợi ý.
+- Server trả về JSON: câu tiếng Đức, các cụm để đọc, nghĩa tiếng Việt.
 
 ## Privacy
 

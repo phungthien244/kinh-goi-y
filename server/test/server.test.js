@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { createApp, isOwnReply } from '../server.js';
-import { extractJson, createSuggest, createToGerman } from '../prompt.js';
+import { extractJson, createSuggest, createToGerman, chunkGerman, pickChunks } from '../prompt.js';
 import { createGroqChat } from '../llm-groq.js';
 import { createClaudeChat } from '../llm-claude.js';
 import { pcmToWav, wavToPcm } from '../speech.js';
@@ -161,7 +161,7 @@ test('typing test page injects text into connected glasses', async () => {
   assert.equal((await fetch(`${base}/test?token=wrong`)).status, 401);
   const page = await fetch(`${base}/test?token=secret`);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Giả lập người Đức nói/);
+  assert.match(await page.text(), /Giả lập bạn muốn nói/);
 
   const say = (text) => fetch(`${base}/test/say?token=secret`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }),
@@ -245,6 +245,7 @@ test('Tôi muốn nói: Vietnamese clip -> German line + audio, then repeating i
   const say = await c.until((m) => m.type === 'say');
   assert.equal(say.de, 'Können wir den Termin auf Donnerstag verschieben?');
   assert.equal(say.vi, 'Tôi muốn dời lịch hẹn sang thứ Năm');
+  assert.equal(say.chunks.join(' '), say.de);
   assert.deepEqual(clips, [32000]);
 
   // Audio during VI mode never reached the German STT.
@@ -282,7 +283,31 @@ test('Tôi muốn nói: too-short clip and failures are reported', async () => {
 
 test('toGerman parses JSON and keeps original text when vi missing', async () => {
   const t = createToGerman(async () => 'ok {"de":"Ich komme morgen."}');
-  assert.deepEqual(await t({ vi: 'mai tôi đến', history: [] }), { vi: 'mai tôi đến', de: 'Ich komme morgen.' });
+  assert.deepEqual(await t({ vi: 'mai tôi đến', history: [] }), {
+    vi: 'mai tôi đến', de: 'Ich komme morgen.', chunks: ['Ich komme morgen.'], back: '',
+  });
+});
+
+test('toGerman keeps LLM chunks only when they rebuild the German line', async () => {
+  const good = createToGerman(async () => JSON.stringify({
+    vi: 'tôi đau lưng', de: 'Ich habe Rückenschmerzen. Muss ich zu Hause bleiben?',
+    chunks: ['Ich habe Rückenschmerzen.', 'Muss ich', 'zu Hause bleiben?'], back: 'Tôi đau lưng. Tôi có phải ở nhà không?',
+  }));
+  const r = await good({ vi: 'x', history: [] });
+  assert.deepEqual(r.chunks, ['Ich habe Rückenschmerzen.', 'Muss ich', 'zu Hause bleiben?']);
+  assert.equal(r.back, 'Tôi đau lưng. Tôi có phải ở nhà không?');
+  // Chunks that change the words are replaced by the local splitter.
+  assert.deepEqual(pickChunks('Ich komme morgen.', ['Ich gehe', 'morgen.']), ['Ich komme morgen.']);
+});
+
+test('chunkGerman: short lines, at most 4 chunks, never a lone last word', () => {
+  assert.deepEqual(chunkGerman('Ja.'), ['Ja.']);
+  assert.deepEqual(chunkGerman('Können Sie bitte langsamer sprechen?'), ['Können Sie bitte langsamer sprechen?']);
+  const long = 'Ich möchte nächste Woche meine Schicht mit einem Kollegen aus Schicht zwei tauschen, wenn das geht und der Chef einverstanden ist.';
+  const chunks = chunkGerman(long);
+  assert.ok(chunks.length <= 4);
+  assert.equal(chunks.join(' '), long);
+  chunks.forEach((c) => assert.ok(c.split(' ').length >= 2, c));
 });
 
 test('WAV wrap/unwrap round trip', () => {
@@ -402,6 +427,24 @@ test('low-confidence speech (often not German) is ignored without calling the AI
   c.ws.send(Buffer.from('|'), { binary: true });
   await c.until((m) => m.type === 'turn');
   assert.deepEqual(calls, ['Guten Morgen']);
+  c.ws.close();
+  app.close();
+});
+
+test('one-sentence mode never opens the paid German speech stream', async () => {
+  let opened = 0;
+  const app = await start(async () => ({ vi: '', suggestions: [] }), {
+    sttFactory: (h) => { opened += 1; return fakeStt(h); },
+  });
+  const c = connect(app.address().port);
+  await c.open;
+  for (let i = 0; i < 2; i += 1) {
+    c.ws.send(JSON.stringify({ type: 'vi_start' }));
+    c.ws.send(Buffer.alloc(32000), { binary: true });
+    c.ws.send(JSON.stringify({ type: 'vi_end' }));
+    await c.until((m) => m.type === 'say' && c.messages.filter((x) => x.type === 'say').length === i + 1);
+  }
+  assert.equal(opened, 0);
   c.ws.close();
   app.close();
 });

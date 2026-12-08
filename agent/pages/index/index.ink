@@ -7,19 +7,20 @@
 <script setup>
 import { SERVER_URL, APP_TOKEN } from '../../config.js';
 
+// One sentence at a time: tap -> say one Vietnamese sentence -> German line to read aloud.
+// The mic is only open while you speak; nothing listens in the background.
 const CONNECT_TIMEOUT_MS = 10000;
 const CHUNK_MS = 100;
-const VI_MAX_MS = 25000;
+const SAY_MAX_MS = 12000; // one sentence: stop recording after this long anyway
+const WS_IDLE_CLOSE_MS = 180000; // close the connection after 3 min without use (battery)
 const TTS_RATE = 24000;
 const ECHO_GUARD_MS = 300;
-// No German heard and no button used for this long = pause (stop mic, stop sending audio).
-const IDLE_PAUSE_MS = 60000;
 const AUDIO_CACHE_SIZE = 8;
 const WHEEL_DEBOUNCE_MS = 400;
-// Listening to the other person: favor the speaker in front.
-const LISTEN_MODES = ['far-field', 'omnidirectional'];
-// "Tôi muốn nói": favor the wearer's own (quiet) voice.
+// Favor the wearer's own (quiet) voice.
 const WEARER_MODES = ['wearer'];
+
+const READY_STATUS = 'Chạm để nói 1 câu';
 
 // MediaRecorder audio/wav chunks may start with a 44-byte RIFF header.
 // Strip it and keep raw little-endian PCM16 (same approach as the
@@ -64,42 +65,39 @@ function pcm16ToFloat32(ab) {
   return out;
 }
 
+const EMPTY_RESULT = { heardVi: '', de: '', c0: '', c1: '', c2: '', c3: '', back: '' };
+
 export default {
   data: {
-    listening: false,
-    paused: false,
-    speakingVi: false,
-    status: 'Đang khởi động…',
+    // ready | recording | translating | result | error
+    phase: 'ready',
+    status: 'Đang kết nối…',
     inCard: false,
-    heard: '',
-    translation: '',
-    hasSay: false,
-    sayDe: '',
-    sayVi: '',
-    hasSuggestions: false,
-    sugIndex: 0,
-    sugTotal: 0,
-    sugDe: '',
-    sugVi: '',
+    heardVi: '',
+    de: '',
+    c0: '',
+    c1: '',
+    c2: '',
+    c3: '',
+    back: '',
   },
 
   onLoad() {
     this.ws = null;
+    this.wsReady = null; // promise of the current connection attempt
     this.stream = null;
     this.recorder = null;
     this.audioCtx = null;
     this.player = null;
-    this.connectTimer = null;
-    this.viTimer = null;
+    this.sayTimer = null;
     this.muteUntil = 0;
-    this.suggestions = [];
     this.run = 0;
     this.audioCache = new Map();
     this.pendingSpeak = null;
     this.lastActivity = Date.now();
     this.lastInputAt = 0;
     this.lastWheelAt = 0;
-    this.idleTimer = setInterval(() => this.checkIdle(), 5000);
+    this.idleTimer = setInterval(() => this.checkIdle(), 10000);
 
     // Ring controllers that behave like a Bluetooth mouse: click -> tap, wheel -> swipe.
     const self = this;
@@ -120,8 +118,10 @@ export default {
   },
 
   onShow() {
-    // Listening starts as soon as the app is opened (no tap needed).
-    if (!this.data.listening && !this.data.paused) this.startListening();
+    // Connect early (no mic) so the first tap starts recording without waiting.
+    this.connect().then(() => {
+      if (this.data.phase === 'ready') this.setData({ status: READY_STATUS });
+    }).catch(() => {});
   },
 
   // _current = small card in the chat flow (no audio playback),
@@ -132,12 +132,13 @@ export default {
   },
 
   onHide() {
-    this.stopListening('Đã tạm dừng');
-    this.setData({ paused: false });
+    if (this.data.phase === 'recording') this.cancelSay('Đã huỷ');
+    this.closeSocket();
   },
 
   onUnload() {
-    this.stopListening('');
+    this.stopMic();
+    this.closeSocket();
     if (this.idleTimer) { clearInterval(this.idleTimer); this.idleTimer = null; }
     try {
       if (typeof this.removeEventListener === 'function') this.removeEventListener('tap', this.onTapEvent);
@@ -156,7 +157,6 @@ export default {
 
   onKeyUp(e) {
     const key = (e && (e.code || e.key)) || '';
-    console.log('[goiy] v0.7 key', key);
     let action = null;
     if (key === 'Enter' || key === 'Space') action = 'tap';
     // Swipe forward = ArrowUp, swipe backward = ArrowDown (observed in the simulators).
@@ -167,78 +167,110 @@ export default {
     this.handleInput(action);
   },
 
-  // tap  = hear the German line on screen (or: finish speaking / resume when paused)
-  // up   = next suggestion
-  // down = "Tôi muốn nói" (or: cancel while speaking)
+  // tap  = start a sentence / finish it now
+  // up   = hear the German line (only when asked)
+  // down = cancel while speaking / clear the screen
   handleInput(action) {
     const now = Date.now();
     // A ring click may arrive both as a key and as a tap event.
     if (action === 'tap' && now - this.lastInputAt < 250) return;
     if (action === 'tap') this.lastInputAt = now;
     this.lastActivity = now;
+    const phase = this.data.phase;
 
     if (action === 'tap') {
-      if (this.data.speakingVi) this.endVietnamese();
-      else if (this.data.listening) this.speakCurrent();
-      else this.startListening();
+      if (phase === 'recording') this.finishSay();
+      else if (phase === 'translating') this.setData({ status: 'Đang dịch, chờ chút…' });
+      else this.startSay();
     } else if (action === 'up') {
-      if (!this.data.speakingVi) this.showSuggestion(this.data.sugIndex + 1);
+      if (phase === 'result') this.speakCurrent();
     } else if (action === 'down') {
-      if (this.data.speakingVi) this.cancelVietnamese();
-      else if (this.data.listening && this.ws && this.ws.readyState === 1) this.startVietnamese();
-      else this.startListening(() => this.startVietnamese());
+      if (phase === 'recording') this.cancelSay('Đã huỷ · ' + READY_STATUS.toLowerCase());
+      else if (phase === 'result' || phase === 'error') this.setData({ phase: 'ready', status: READY_STATUS, ...EMPTY_RESULT });
     }
   },
 
   checkIdle() {
-    if (!this.data.listening || this.data.speakingVi || this.pendingSpeak) return;
-    if (Date.now() < this.muteUntil) return;
-    if (Date.now() - this.lastActivity < IDLE_PAUSE_MS) return;
-    console.log('[goiy] idle pause');
-    this.stopListening('Tạm nghỉ để tiết kiệm · chạm để nghe lại');
-    this.setData({ paused: true });
-  },
-
-  currentGerman() {
-    if (this.data.hasSay) return this.data.sayDe && this.data.sayDe !== '…' ? this.data.sayDe : '';
-    if (this.data.hasSuggestions) return this.data.sugDe || '';
-    return '';
-  },
-
-  speakCurrent() {
-    const text = this.currentGerman();
-    if (!text) {
-      this.setData({ status: 'Chưa có câu tiếng Đức để đọc' });
-      return;
+    if (this.data.phase === 'recording' || this.data.phase === 'translating' || this.pendingSpeak) return;
+    if (this.ws && Date.now() - this.lastActivity > WS_IDLE_CLOSE_MS) {
+      console.log('[goiy] idle: closing connection');
+      this.closeSocket();
     }
-    const cached = this.audioCache.get(text);
-    if (cached) {
-      this.playGerman(cached);
-      return;
-    }
-    if (this.pendingSpeak === text) return;
-    this.pendingSpeak = text;
-    this.setData({ status: 'Đang tải giọng đọc…' });
-    this.sendJson({ type: 'speak', text });
   },
 
-  showSuggestion(index) {
-    const total = this.suggestions.length;
-    if (!total) return;
-    const i = ((index % total) + total) % total;
-    const s = this.suggestions[i] || {};
-    this.setData({ hasSay: false, sugIndex: i, sugTotal: total, sugDe: s.de || '', sugVi: s.vi || '' });
+  connect() {
+    if (this.ws && this.ws.readyState === 1) return Promise.resolve(this.ws);
+    if (this.wsReady) return this.wsReady;
+    const run = this.run;
+    this.wsReady = new Promise((resolve, reject) => {
+      let ws;
+      try {
+        const sep = SERVER_URL.indexOf('?') >= 0 ? '&' : '?';
+        ws = new WebSocket(SERVER_URL + sep + 'token=' + encodeURIComponent(APP_TOKEN));
+        ws.binaryType = 'arraybuffer';
+      } catch (error) {
+        this.wsReady = null;
+        reject(error);
+        return;
+      }
+      this.ws = ws;
+      const timer = setTimeout(() => {
+        if (ws.readyState !== 1) {
+          try { ws.close(); } catch (_) {}
+          if (this.ws === ws) { this.ws = null; this.wsReady = null; }
+          reject(new Error('Hết thời gian kết nối server'));
+        }
+      }, CONNECT_TIMEOUT_MS);
+      ws.addEventListener('open', () => {
+        clearTimeout(timer);
+        this.wsReady = null;
+        resolve(ws);
+      });
+      ws.addEventListener('message', (event) => this.onServerMessage(event));
+      ws.addEventListener('error', () => {
+        clearTimeout(timer);
+        if (this.ws === ws) { this.ws = null; this.wsReady = null; }
+        reject(new Error('Mất kết nối server'));
+      });
+      ws.addEventListener('close', () => {
+        clearTimeout(timer);
+        if (this.ws !== ws) return;
+        this.ws = null;
+        this.wsReady = null;
+        const phase = this.data.phase;
+        if (phase === 'recording' || phase === 'translating') {
+          this.stopMic();
+          this.showError('Mất kết nối server');
+        }
+      });
+    });
+    this.wsReady.catch(() => {
+      if (run === this.run && this.data.phase === 'ready') this.setData({ status: 'Chưa kết nối được · ' + READY_STATUS.toLowerCase() });
+    });
+    return this.wsReady;
+  },
+
+  closeSocket() {
+    const ws = this.ws;
+    this.ws = null;
+    this.wsReady = null;
+    if (ws) { try { ws.close(); } catch (_) {} }
   },
 
   sendJson(msg) {
     if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(msg));
   },
 
-  async startListening(onReady) {
+  async startSay() {
     const run = ++this.run;
-    this.lastActivity = Date.now();
     this.pendingSpeak = null;
-    this.setData({ listening: true, paused: false, speakingVi: false, status: 'Đang mở micro…' });
+    // Stop any German line still playing, so the mic does not pick it up.
+    if (this.player) {
+      try { this.player.stop(); } catch (_) {}
+      try { this.player.destroy(); } catch (_) {}
+      this.player = null;
+    }
+    this.setData({ phase: 'recording', status: 'Đang mở micro…', ...EMPTY_RESULT });
 
     // Fallback player, created inside the tap handler so later playback is allowed.
     if (!this.audioCtx && typeof AudioPlayer !== 'function') {
@@ -248,113 +280,101 @@ export default {
       Promise.resolve(this.audioCtx.resume()).catch(() => {});
     }
 
-    try {
-      this.stream = await openMic(LISTEN_MODES);
-    } catch (error) {
-      if (run !== this.run) return;
-      this.fail(run, 'Không mở được micro: ' + ((error && (error.message || error.name)) || error));
-      return;
-    }
-    if (run !== this.run) { this.releaseMic(); return; }
-
-    this.setData({ status: 'Đang kết nối server…' });
     let ws;
     try {
-      const sep = SERVER_URL.indexOf('?') >= 0 ? '&' : '?';
-      ws = new WebSocket(SERVER_URL + sep + 'token=' + encodeURIComponent(APP_TOKEN));
-      ws.binaryType = 'arraybuffer';
+      if (!this.ws || this.ws.readyState !== 1) this.setData({ status: 'Đang kết nối…' });
+      ws = await this.connect();
     } catch (error) {
-      this.fail(run, 'Lỗi kết nối: ' + ((error && error.message) || error));
+      if (run === this.run) this.showError((error && error.message) || 'Không kết nối được server');
       return;
     }
-    this.ws = ws;
-    this.connectTimer = setTimeout(() => {
-      this.connectTimer = null;
-      if (run === this.run && ws.readyState !== 1) this.fail(run, 'Hết thời gian kết nối server');
-    }, CONNECT_TIMEOUT_MS);
+    if (run !== this.run) return;
 
-    ws.addEventListener('open', () => {
-      if (run !== this.run) return;
-      if (this.connectTimer) { clearTimeout(this.connectTimer); this.connectTimer = null; }
-      this.startRecorder(run, 'Đang nghe…');
-      if (typeof onReady === 'function') onReady();
-    });
-    ws.addEventListener('message', (event) => this.onServerMessage(run, event));
-    ws.addEventListener('error', () => {
-      if (run === this.run) this.fail(run, 'Mất kết nối server');
-    });
-    ws.addEventListener('close', () => {
-      if (run === this.run && this.data.listening) this.fail(run, 'Server đã đóng kết nối');
-    });
-  },
+    try {
+      this.stream = await openMic(WEARER_MODES);
+    } catch (error) {
+      if (run === this.run) this.showError('Không mở được micro: ' + ((error && (error.message || error.name)) || error));
+      return;
+    }
+    if (run !== this.run) { this.stopMic(); return; }
 
-  startRecorder(run, status) {
     try {
       if (!MediaRecorder.isTypeSupported('audio/wav')) throw new Error('audio/wav không được hỗ trợ');
+      ws.send(JSON.stringify({ type: 'vi_start' }));
       const recorder = new MediaRecorder(this.stream, { mimeType: 'audio/wav' });
       this.recorder = recorder;
       recorder.addEventListener('dataavailable', async (ev) => {
         if (run !== this.run || this.recorder !== recorder || !ev || !ev.data) return;
         try {
-          let pcm = wavChunkToPcm(await ev.data.arrayBuffer());
-          if (!pcm || !this.ws || this.ws.readyState !== 1) return;
-          // While the glasses play German speech, send silence so it is not
-          // transcribed as the other person talking.
-          if (Date.now() < this.muteUntil) pcm = new ArrayBuffer(pcm.byteLength);
-          this.ws.send(pcm);
+          const pcm = wavChunkToPcm(await ev.data.arrayBuffer());
+          if (pcm && this.ws && this.ws.readyState === 1) this.ws.send(pcm);
         } catch (error) {
           console.warn('[goiy] chunk error', error);
         }
       });
       recorder.start(CHUNK_MS);
-      if (status) this.setData({ status });
     } catch (error) {
-      this.fail(run, 'Không ghi âm được: ' + ((error && error.message) || error));
+      this.stopMic();
+      this.sendJson({ type: 'vi_cancel' });
+      this.showError('Không ghi âm được: ' + ((error && error.message) || error));
+      return;
     }
+    this.setData({ status: 'Nói 1 câu tiếng Việt · ngừng nói là tự dịch' });
+    this.sayTimer = setTimeout(() => {
+      this.sayTimer = null;
+      if (run === this.run && this.data.phase === 'recording') this.finishSay();
+    }, SAY_MAX_MS);
   },
 
-  // Changing microphoneMode requires a new stream (AIUI media docs).
-  async switchMic(modes, status) {
-    const run = this.run;
-    this.releaseMic();
-    try {
-      this.stream = await openMic(modes);
-    } catch (error) {
-      if (run === this.run) this.fail(run, 'Không đổi được micro: ' + ((error && (error.message || error.name)) || error));
-      return false;
-    }
-    if (run !== this.run) { this.releaseMic(); return false; }
-    this.startRecorder(run, status);
-    return true;
-  },
-
-  async startVietnamese() {
-    this.sendJson({ type: 'vi_start' });
-    this.setData({ speakingVi: true, hasSay: false, status: 'Nói tiếng Việt… ngừng nói là tự dịch' });
-    const ok = await this.switchMic(WEARER_MODES, 'Nói tiếng Việt… ngừng nói là tự dịch');
-    if (!ok) return;
-    if (this.viTimer) clearTimeout(this.viTimer);
-    this.viTimer = setTimeout(() => {
-      this.viTimer = null;
-      if (this.data.speakingVi) this.endVietnamese();
-    }, VI_MAX_MS);
-  },
-
-  // fromServer: the server already detected you stopped talking and ended the clip.
-  async endVietnamese(fromServer) {
-    if (!this.data.speakingVi) return;
-    if (this.viTimer) { clearTimeout(this.viTimer); this.viTimer = null; }
+  // fromServer: the server already noticed you stopped talking and ended the clip.
+  finishSay(fromServer) {
+    if (this.data.phase !== 'recording') return;
+    this.stopMic();
     if (!fromServer) this.sendJson({ type: 'vi_end' });
-    this.setData({ speakingVi: false, status: 'Đang dịch câu của bạn…' });
-    // No status here: the translation may already have arrived while the mic switches.
-    await this.switchMic(LISTEN_MODES, null);
+    this.setData({ phase: 'translating', status: 'Đang dịch…' });
   },
 
-  async cancelVietnamese() {
-    if (this.viTimer) { clearTimeout(this.viTimer); this.viTimer = null; }
+  cancelSay(status) {
+    ++this.run;
+    this.stopMic();
     this.sendJson({ type: 'vi_cancel' });
-    this.setData({ speakingVi: false });
-    await this.switchMic(LISTEN_MODES, 'Đã hủy. Đang nghe…');
+    this.setData({ phase: 'ready', status, ...EMPTY_RESULT });
+  },
+
+  showError(message) {
+    this.stopMic();
+    this.setData({ phase: 'error', status: message });
+  },
+
+  stopMic() {
+    if (this.sayTimer) { clearTimeout(this.sayTimer); this.sayTimer = null; }
+    if (this.recorder) {
+      try { if (this.recorder.state !== 'inactive') this.recorder.stop(); } catch (_) {}
+      this.recorder = null;
+    }
+    if (this.stream) {
+      try { this.stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+      this.stream = null;
+    }
+  },
+
+  speakCurrent() {
+    const text = this.data.de;
+    if (!text) return;
+    const cached = this.audioCache.get(text);
+    if (cached) {
+      this.playGerman(cached);
+      return;
+    }
+    if (this.pendingSpeak === text) return;
+    if (!this.ws || this.ws.readyState !== 1) {
+      this.setData({ status: 'Đang kết nối…' });
+      this.connect().then(() => this.speakCurrent()).catch(() => this.setData({ status: 'Không kết nối được, hãy đọc theo chữ' }));
+      return;
+    }
+    this.pendingSpeak = text;
+    this.setData({ status: 'Đang tải giọng đọc…' });
+    this.sendJson({ type: 'speak', text });
   },
 
   playGerman(ab) {
@@ -445,8 +465,7 @@ export default {
     }
   },
 
-  onServerMessage(run, event) {
-    if (run !== this.run) return;
+  onServerMessage(event) {
     if (typeof event.data !== 'string') {
       const text = this.pendingSpeak;
       this.pendingSpeak = null;
@@ -455,88 +474,48 @@ export default {
         if (this.audioCache.size > AUDIO_CACHE_SIZE) this.audioCache.delete(this.audioCache.keys().next().value);
       }
       this.lastActivity = Date.now();
-      this.setData({ status: 'Đang nghe…' });
+      if (this.data.phase === 'result') this.setData({ status: 'Đọc to theo câu này' });
       this.playGerman(event.data);
       return;
     }
     let msg;
     try { msg = JSON.parse(event.data); } catch (_) { return; }
     if (!msg || typeof msg.type !== 'string') return;
-    if (msg.type !== 'ignored') this.lastActivity = Date.now();
+    this.lastActivity = Date.now();
+    const phase = this.data.phase;
 
-    if (msg.type === 'ignored') {
-      // Probably not German (e.g. Vietnamese nearby): nothing to show.
-    } else if (msg.type === 'interim') {
-      this.setData({ heard: String(msg.text || '') });
-    } else if (msg.type === 'thinking') {
-      this.setData({ heard: String(msg.de || ''), status: 'Đang dịch…' });
-    } else if (msg.type === 'turn') {
-      this.suggestions = Array.isArray(msg.suggestions)
-        ? msg.suggestions.filter((s) => s && typeof s.de === 'string').slice(0, 3)
-        : [];
-      this.setData({
-        heard: String(msg.de || ''),
-        translation: String(msg.vi || ''),
-        hasSuggestions: this.suggestions.length > 0,
-        status: 'Đang nghe…',
-      });
-      this.showSuggestion(0);
-    } else if (msg.type === 'self') {
-      // The wearer read a suggestion or their own line aloud; keep the current card.
-      this.setData({ status: 'Đang nghe…' });
-    } else if (msg.type === 'vi_auto_end') {
-      this.endVietnamese(true);
+    if (msg.type === 'vi_auto_end') {
+      this.finishSay(true);
     } else if (msg.type === 'vi_timeout') {
-      this.endVietnamese(true);
-      this.setData({ status: 'Không nghe thấy tiếng bạn, vuốt lùi để nói lại' });
+      if (phase === 'recording') this.showError('Không nghe thấy tiếng bạn · chạm để nói lại');
     } else if (msg.type === 'vi_processing') {
-      this.setData({ status: 'Đang dịch câu của bạn…' });
+      if (phase === 'recording') this.finishSay(true);
+      else if (phase === 'translating') this.setData({ status: 'Đang dịch…' });
     } else if (msg.type === 'vi_text') {
-      this.setData({ hasSay: true, sayVi: String(msg.vi || ''), sayDe: '…' });
+      if (phase === 'translating') this.setData({ heardVi: String(msg.vi || '') });
     } else if (msg.type === 'say') {
+      if (phase !== 'translating') return; // cancelled or a newer sentence started
+      const de = String(msg.de || '');
+      const chunks = Array.isArray(msg.chunks) && msg.chunks.length ? msg.chunks.map(String) : [de];
       this.setData({
-        hasSay: true,
-        sayVi: String(msg.vi || ''),
-        sayDe: String(msg.de || ''),
-        status: 'Chạm để nghe phát âm · đang nghe…',
+        phase: 'result',
+        status: 'Đọc to theo câu này',
+        heardVi: String(msg.vi || ''),
+        de,
+        c0: chunks[0] || '',
+        c1: chunks[1] || '',
+        c2: chunks[2] || '',
+        c3: chunks.slice(3).join(' '),
+        back: String(msg.back || ''),
       });
     } else if (msg.type === 'say_audio_error') {
       this.pendingSpeak = null;
-      this.setData({ status: 'Lỗi: ' + String(msg.message || '') });
-    } else if (msg.type === 'say_error' || msg.type === 'error') {
-      this.setData({ status: 'Lỗi: ' + String(msg.message || '') });
+      this.setData({ status: 'Không tải được giọng đọc, hãy đọc theo chữ' });
+    } else if (msg.type === 'say_error') {
+      if (phase === 'recording' || phase === 'translating') this.showError(String(msg.message || 'Không dịch được') );
+    } else if (msg.type === 'error') {
+      console.warn('[goiy] server error', msg.message);
     }
-  },
-
-  fail(run, message) {
-    if (run !== this.run) return;
-    console.warn('[goiy]', message);
-    this.stopListening(message + '. Chạm để thử lại');
-    this.setData({ paused: false });
-  },
-
-  releaseMic() {
-    if (this.recorder) {
-      try { if (this.recorder.state !== 'inactive') this.recorder.stop(); } catch (_) {}
-      this.recorder = null;
-    }
-    if (this.stream) {
-      try { this.stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
-      this.stream = null;
-    }
-  },
-
-  stopListening(status) {
-    ++this.run;
-    if (this.connectTimer) { clearTimeout(this.connectTimer); this.connectTimer = null; }
-    if (this.viTimer) { clearTimeout(this.viTimer); this.viTimer = null; }
-    this.releaseMic();
-    if (this.ws) {
-      try { this.ws.close(); } catch (_) {}
-      this.ws = null;
-    }
-    this.pendingSpeak = null;
-    if (status) this.setData({ listening: false, speakingVi: false, status });
   },
 };
 </script>
@@ -544,32 +523,33 @@ export default {
 <page>
   <view class="page">
     <view class="status-row">
-      <text class="badge {{listening ? 'badge-on' : ''}}">{{speakingVi ? 'BẠN NÓI' : (listening ? 'NGHE' : (paused ? 'NGHỈ' : 'DỪNG'))}}</text>
+      <text class="badge {{phase === 'recording' ? 'badge-on' : ''}}">{{phase === 'recording' ? 'ĐANG NGHE' : (phase === 'translating' ? 'ĐANG DỊCH' : (phase === 'result' ? 'ĐỌC TO' : (phase === 'error' ? 'LỖI' : 'SẴN SÀNG')))}}</text>
       <text class="status">{{status}}</text>
     </view>
     <text class="card-hint" ink:if="{{inCard}}">Dạng thẻ nhỏ: không phát được tiếng, hãy đọc theo chữ</text>
 
-    <view class="block">
-      <text class="label">Họ nói</text>
-      <text class="heard">{{heard || '—'}}</text>
-      <text class="translation">{{translation}}</text>
+    <view class="block" ink:if="{{phase === 'result'}}">
+      <text class="de">{{c0}}</text>
+      <text class="de" ink:if="{{c1}}">{{c1}}</text>
+      <text class="de" ink:if="{{c2}}">{{c2}}</text>
+      <text class="de" ink:if="{{c3}}">{{c3}}</text>
+      <text class="back">Nghĩa: {{back || heardVi}}</text>
+      <text class="hint">chạm: câu mới · vuốt tới: nghe · vuốt lùi: xoá</text>
     </view>
-
-    <view class="divider"></view>
-
-    <view class="block" ink:if="{{hasSay}}">
-      <text class="label">Bạn nói · chạm để nghe phát âm</text>
-      <text class="sug-de">{{sayDe}}</text>
-      <text class="sug-vi">{{sayVi}}</text>
+    <view class="block" ink:elif="{{phase === 'recording'}}">
+      <text class="big">Nói 1 câu tiếng Việt…</text>
+      <text class="hint">chạm: xong ngay · vuốt lùi: huỷ</text>
     </view>
-    <view class="block" ink:elif="{{hasSuggestions}}">
-      <text class="label">Gợi ý {{sugIndex + 1}}/{{sugTotal}} · chạm nghe · vuốt tới đổi · vuốt lùi tự nói</text>
-      <text class="sug-de">{{sugDe}}</text>
-      <text class="sug-vi">{{sugVi}}</text>
+    <view class="block" ink:elif="{{phase === 'translating'}}">
+      <text class="back">Bạn nói: {{heardVi || '…'}}</text>
+      <text class="hint">Đang dịch sang tiếng Đức…</text>
+    </view>
+    <view class="block" ink:elif="{{phase === 'error'}}">
+      <text class="big">Chạm để nói lại</text>
     </view>
     <view class="block" ink:else>
-      <text class="label">Gợi ý trả lời</text>
-      <text class="hint">Sẽ hiện sau khi người kia nói xong · vuốt lùi để tự nói tiếng Việt</text>
+      <text class="big">Chạm → nói 1 câu tiếng Việt</text>
+      <text class="hint">Ngừng nói là tự dịch. Câu tiếng Đức hiện ra để bạn đọc to.</text>
     </view>
   </view>
 </page>
@@ -588,7 +568,7 @@ export default {
   display: flex;
   flex-direction: row;
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 .badge {
   font-size: 11px;
@@ -612,48 +592,33 @@ export default {
   display: flex;
   flex-direction: column;
 }
-.label {
-  font-size: 11px;
-  letter-spacing: 0.05em;
-  color: rgba(64, 255, 94, 0.48);
-  margin-bottom: 2px;
+.de {
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: #40ff5e;
 }
-.heard {
-  font-size: 13px;
-  line-height: 1.35;
-  color: rgba(64, 255, 94, 0.48);
-}
-.translation {
-  font-size: 16px;
+.big {
+  font-size: 18px;
   font-weight: 500;
   line-height: 1.3;
   color: rgba(64, 255, 94, 0.72);
-  margin-top: 2px;
 }
-.divider {
-  height: 1px;
-  margin: 10px 0;
-  background: rgba(64, 255, 94, 0.24);
-}
-.sug-de {
-  font-size: 20px;
-  font-weight: 500;
-  line-height: 1.2;
-  color: #40ff5e;
-}
-.sug-vi {
-  font-size: 13px;
+.back {
+  font-size: 14px;
   line-height: 1.35;
   color: rgba(64, 255, 94, 0.48);
-  margin-top: 4px;
+  margin-top: 8px;
+}
+.hint {
+  font-size: 12px;
+  line-height: 1.35;
+  color: rgba(64, 255, 94, 0.32);
+  margin-top: 8px;
 }
 .card-hint {
   font-size: 12px;
   color: #40ff5e;
   margin-bottom: 6px;
-}
-.hint {
-  font-size: 13px;
-  color: rgba(64, 255, 94, 0.24);
 }
 </style>
