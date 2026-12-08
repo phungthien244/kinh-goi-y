@@ -1,6 +1,6 @@
 # Nova trên kính Rokid (0.6.0 · nói 1 câu, online)
 
-Mở bằng giọng nói: **"Rokid, mở Nova"** → nói luôn câu tiếng Việt, không cần chạm.
+Mở bằng giọng nói (trợ lý kính để tiếng Anh, cần internet): **"Hi Rokid, open the Nova agent"** → nói luôn câu tiếng Việt, không cần chạm.
 
 Chạm gọng → nói **1 câu tiếng Việt** → kính hiện **1 câu tiếng Đức ngắn (B1)**, chia cụm để đọc to, kèm **nghĩa tiếng Việt** để bạn kiểm tra đúng ý.
 Mic chỉ bật trong lúc bạn nói câu đó, nên ổn định và đỡ tốn pin.
