@@ -1,4 +1,6 @@
-# German Helper trên kính Rokid (0.3.0 · nói 1 câu)
+# Nói Đức trên kính Rokid (0.3.1 · nói 1 câu)
+
+Mở bằng giọng nói: **"Rokid, mở Nói Đức"** → nói luôn câu tiếng Việt, không cần chạm.
 
 Chạm gọng → nói **1 câu tiếng Việt** → kính hiện **1 câu tiếng Đức ngắn (B1)**, chia cụm để đọc to, kèm **nghĩa tiếng Việt** để bạn kiểm tra đúng ý.
 Mic chỉ bật trong lúc bạn nói câu đó, nên ổn định và đỡ tốn pin.
@@ -20,6 +22,7 @@ vuốt tới ──────────────────────�
 
 | Thao tác | Lúc nào | Chức năng |
 |---|---|---|
+| (mở app) | Vừa mở | Nghe câu tiếng Việt luôn, không cần chạm |
 | Chạm gọng | Sẵn sàng / đang hiện câu | Nói câu mới |
 | Chạm gọng | Đang nói | Xong ngay, dịch luôn (khỏi chờ 1 giây) |
 | Vuốt tới | Đang hiện câu | Nghe câu tiếng Đức (không bao giờ tự đọc) |
@@ -64,7 +67,7 @@ Lệnh này in ra một địa chỉ `https://xxxx.trycloudflare.com` → địa
 4. Thử bằng **Preview** (Simulator).
 5. **Build & Review → Package AIX**.
 6. Trên điện thoại, app Hi Rokid → **Settings → Developer → Update glasses resource package**.
-7. Nói "Hi Rokid, open German Helper".
+7. Nói "Rokid, mở Nói Đức".
 
 Thử không cần nói: mở `https://<server>/test?token=<APP_TOKEN>`, gõ câu tiếng Việt → kính (hoặc Simulator) hiện câu tiếng Đức.
 

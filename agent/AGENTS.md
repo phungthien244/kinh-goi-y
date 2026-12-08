@@ -1,11 +1,11 @@
-# Agent: German Helper
+# Agent: Nói Đức
 
-- **Version**: 0.3.0
+- **Version**: 0.3.1
 - **Description**: Nói 1 câu tiếng Việt → hiện 1 câu tiếng Đức ngắn (B1) chia cụm để đọc to, kèm nghĩa tiếng Việt.
 
 ## Pages
 
-- `pages/index`: màn hình duy nhất. Mở app chỉ kết nối server, **không bật mic**.
+- `pages/index`: màn hình duy nhất. Mở app ("Rokid, mở Nói Đức") là **nghe 1 câu luôn** sau 0,8 giây, không cần chạm. Nếu không nói gì trong 6 giây thì tắt mic, chờ chạm.
   - Chạm (Enter / click nhẫn) = bắt đầu nói 1 câu. Đang nói thì chạm = xong ngay, dịch luôn.
   - Ngừng nói khoảng 1 giây là tự dịch. Tối đa 12 giây cho một câu.
   - Vuốt tới (ArrowUp / lăn lên) = nghe câu tiếng Đức (chỉ khi bạn yêu cầu, không bao giờ tự đọc).

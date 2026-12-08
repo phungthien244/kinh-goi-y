@@ -1,6 +1,6 @@
 <script def>
 {
-  "navigationBarTitleText": "German Helper"
+  "navigationBarTitleText": "Nói Đức"
 }
 </script>
 
@@ -21,6 +21,9 @@ const WHEEL_DEBOUNCE_MS = 400;
 const WEARER_MODES = ['wearer'];
 
 const READY_STATUS = 'Chạm để nói 1 câu';
+// Opening the app (e.g. "Rokid, mở Nói Đức") starts listening right away.
+// Short wait so the assistant's own reply sound is not recorded.
+const AUTO_START_DELAY_MS = 800;
 
 // MediaRecorder audio/wav chunks may start with a 44-byte RIFF header.
 // Strip it and keep raw little-endian PCM16 (same approach as the
@@ -90,6 +93,8 @@ export default {
     this.audioCtx = null;
     this.player = null;
     this.sayTimer = null;
+    this.autoTimer = null;
+    this.autoStarted = false; // current sentence was started by opening the app
     this.muteUntil = 0;
     this.run = 0;
     this.audioCache = new Map();
@@ -118,10 +123,19 @@ export default {
   },
 
   onShow() {
-    // Connect early (no mic) so the first tap starts recording without waiting.
-    this.connect().then(() => {
-      if (this.data.phase === 'ready') this.setData({ status: READY_STATUS });
-    }).catch(() => {});
+    const phase = this.data.phase;
+    if (phase === 'recording' || phase === 'translating') return;
+    // Opening the app = start one sentence straight away (no first tap needed).
+    const run = this.run;
+    if (this.autoTimer) clearTimeout(this.autoTimer);
+    this.autoTimer = setTimeout(() => {
+      this.autoTimer = null;
+      if (run === this.run && this.data.phase !== 'recording' && this.data.phase !== 'translating') {
+        this.startSay(true);
+      }
+    }, AUTO_START_DELAY_MS);
+    // Connect meanwhile (no mic yet), so recording can start without waiting.
+    this.connect().catch(() => {});
   },
 
   // _current = small card in the chat flow (no audio playback),
@@ -132,11 +146,13 @@ export default {
   },
 
   onHide() {
+    if (this.autoTimer) { clearTimeout(this.autoTimer); this.autoTimer = null; }
     if (this.data.phase === 'recording') this.cancelSay('Đã huỷ');
     this.closeSocket();
   },
 
   onUnload() {
+    if (this.autoTimer) { clearTimeout(this.autoTimer); this.autoTimer = null; }
     this.stopMic();
     this.closeSocket();
     if (this.idleTimer) { clearInterval(this.idleTimer); this.idleTimer = null; }
@@ -176,6 +192,7 @@ export default {
     if (action === 'tap' && now - this.lastInputAt < 250) return;
     if (action === 'tap') this.lastInputAt = now;
     this.lastActivity = now;
+    if (this.autoTimer) { clearTimeout(this.autoTimer); this.autoTimer = null; }
     const phase = this.data.phase;
 
     if (action === 'tap') {
@@ -261,8 +278,10 @@ export default {
     if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(msg));
   },
 
-  async startSay() {
+  // auto: started by opening the app rather than by a tap.
+  async startSay(auto) {
     const run = ++this.run;
+    this.autoStarted = auto === true;
     this.pendingSpeak = null;
     // Stop any German line still playing, so the mic does not pick it up.
     if (this.player) {
@@ -487,7 +506,13 @@ export default {
     if (msg.type === 'vi_auto_end') {
       this.finishSay(true);
     } else if (msg.type === 'vi_timeout') {
-      if (phase === 'recording') this.showError('Không nghe thấy tiếng bạn · chạm để nói lại');
+      if (phase !== 'recording') return;
+      if (this.autoStarted) {
+        this.stopMic();
+        this.setData({ phase: 'ready', status: READY_STATUS });
+      } else {
+        this.showError('Không nghe thấy tiếng bạn · chạm để nói lại');
+      }
     } else if (msg.type === 'vi_processing') {
       if (phase === 'recording') this.finishSay(true);
       else if (phase === 'translating') this.setData({ status: 'Đang dịch…' });
