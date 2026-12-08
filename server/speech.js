@@ -100,7 +100,7 @@ export function createGroqWhisper({ apiKey, model = 'whisper-large-v3-turbo', ti
   };
 }
 
-export function createDeepgramTts({ apiKey, voice = 'aura-2-julius-de', timeoutMs = 15000 }) {
+export function createDeepgramTts({ apiKey, voice = 'aura-2-elara-de', speed = 0.85, timeoutMs = 15000 }) {
   return async function speakDe(text) {
     const params = new URLSearchParams({
       model: voice,
@@ -118,6 +118,58 @@ export function createDeepgramTts({ apiKey, voice = 'aura-2-julius-de', timeoutM
       const body = await res.text().catch(() => '');
       throw new Error(`Deepgram TTS ${res.status}: ${body.slice(0, 200)}`);
     }
-    return wavToPcm(Buffer.from(await res.arrayBuffer()));
+    return timeStretch(wavToPcm(Buffer.from(await res.arrayBuffer())), speed);
   };
+}
+
+// Slow speech down (speed < 1) without changing the pitch (WSOLA time-stretch).
+// Deepgram cannot change the speed of its German voices, so it is done here.
+export function timeStretch(pcm, speed, sampleRate = TTS_SAMPLE_RATE) {
+  if (!speed || Math.abs(speed - 1) < 0.01 || pcm.length < 4) return pcm;
+  const n = pcm.length >> 1;
+  const x = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) x[i] = pcm.readInt16LE(i * 2);
+
+  const N = Math.round(0.03 * sampleRate); // 30 ms frames
+  const Hs = N >> 1; // output hop
+  const Ha = Hs * speed; // input hop
+  const tol = Math.round(0.008 * sampleRate); // search ±8 ms for the best match
+  const win = new Float32Array(N);
+  for (let i = 0; i < N; i += 1) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1));
+
+  const outLen = Math.ceil(n / speed) + N;
+  const y = new Float32Array(outLen);
+  const w = new Float32Array(outLen);
+  let prev = 0;
+  let out = 0;
+  for (let k = 0; ; k += 1) {
+    const nominal = Math.round(k * Ha);
+    if (nominal + N >= n) break;
+    let pos = nominal;
+    if (k > 0) {
+      // Pick the frame that best continues what was just written.
+      const ref = prev + Hs;
+      let best = -Infinity;
+      const lo = Math.max(0, nominal - tol);
+      const hi = Math.min(n - N - 1, nominal + tol);
+      for (let p = lo; p <= hi; p += 1) {
+        let c = 0;
+        for (let i = 0; i < Hs; i += 2) c += x[ref + i] * x[p + i];
+        if (c > best) { best = c; pos = p; }
+      }
+    }
+    for (let i = 0; i < N; i += 1) {
+      y[out + i] += x[pos + i] * win[i];
+      w[out + i] += win[i];
+    }
+    prev = pos;
+    out += Hs;
+  }
+  const len = Math.min(outLen, out + Hs);
+  const res = Buffer.alloc(len * 2);
+  for (let i = 0; i < len; i += 1) {
+    const v = w[i] > 1e-3 ? y[i] / w[i] : 0;
+    res.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(v))), i * 2);
+  }
+  return res;
 }

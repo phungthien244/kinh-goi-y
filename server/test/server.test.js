@@ -448,3 +448,27 @@ test('one-sentence mode never opens the paid German speech stream', async () => 
   c.ws.close();
   app.close();
 });
+
+test('timeStretch slows German speech without changing the pitch', async () => {
+  const { timeStretch } = await import('../speech.js');
+  const sr = 24000;
+  const tone = (hz, secs) => {
+    const b = Buffer.alloc(sr * secs * 2);
+    for (let i = 0; i < sr * secs; i += 1) b.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * hz * i) / sr)), i * 2);
+    return b;
+  };
+  const crossingsPerSec = (b) => {
+    let c = 0;
+    for (let i = 2; i < b.length; i += 2) if ((b.readInt16LE(i - 2) < 0) !== (b.readInt16LE(i) < 0)) c += 1;
+    return c / (b.length / 2 / sr);
+  };
+  const input = tone(220, 3);
+  const t0 = Date.now();
+  const out = timeStretch(input, 0.85, sr);
+  const ms = Date.now() - t0;
+  const ratio = out.length / input.length;
+  assert.ok(Math.abs(ratio - 1 / 0.85) < 0.03, `length ratio ${ratio}`);
+  assert.ok(Math.abs(crossingsPerSec(out) - 440) < 15, `pitch kept: ${crossingsPerSec(out)}`);
+  assert.ok(ms < 1500, `fast enough: ${ms} ms`);
+  assert.equal(timeStretch(input, 1, sr), input, 'speed 1 = unchanged');
+});

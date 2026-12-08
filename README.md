@@ -10,7 +10,7 @@ Kính (AIUI agent)                  Server của bạn (Node.js, Render)
 chạm → mic (giọng người đeo) ──PCM 16kHz──▶ /ws ──▶ Groq Whisper (tiếng Việt)
                                                     │ ngừng nói ~1 giây
 HUD ◀── câu Đức chia cụm + nghĩa ◀─────────── Groq/Claude (rút gọn + dịch)
-vuốt tới ──────────────────────────────────▶ Deepgram (đọc tiếng Đức, chỉ khi bạn yêu cầu)
+vuốt tới ──────────────────────────────────▶ Deepgram giọng Elara, chậm 0,85 (chỉ khi bạn yêu cầu)
 ```
 
 ## Thư mục

@@ -412,13 +412,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ? createGroqChat({ apiKey: process.env.GROQ_API_KEY, model: process.env.GROQ_MODEL || undefined })
     : createClaudeChat({ apiKey: process.env.ANTHROPIC_API_KEY, model: process.env.CLAUDE_MODEL || undefined });
   const voice = process.env.DEEPGRAM_TTS_VOICE || undefined;
-  console.log(`AI gợi ý: ${provider} | Giọng đọc tiếng Đức: ${voice || 'aura-2-julius-de'}`);
+  const ttsSpeed = process.env.TTS_SPEED ? Number(process.env.TTS_SPEED) : undefined;
+  console.log(`AI gợi ý: ${provider} | Giọng đọc tiếng Đức: ${voice || 'aura-2-elara-de'}, tốc độ ${ttsSpeed || 0.85}`);
   const app = createApp({
     token: process.env.APP_TOKEN,
     suggest: createSuggest(chat),
     toGerman: createToGerman(chat),
     transcribeVi: createGroqWhisper({ apiKey: process.env.GROQ_API_KEY }),
-    speakDe: createDeepgramTts({ apiKey: process.env.DEEPGRAM_API_KEY, voice }),
+    speakDe: createDeepgramTts({ apiKey: process.env.DEEPGRAM_API_KEY, voice, speed: ttsSpeed }),
     minConfidence: process.env.STT_MIN_CONFIDENCE ? Number(process.env.STT_MIN_CONFIDENCE) : undefined,
     sttFactory: (handlers) => createDeepgramStt({
       apiKey: process.env.DEEPGRAM_API_KEY,
